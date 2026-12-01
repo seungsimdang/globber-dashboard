@@ -82,9 +82,17 @@ try:
                 entries.append(entry)
 except OSError:
     entries = []
-# 실제 Codex JSONL과 기존 훅 transcript를 모두 읽어 현재 사용자 턴의 근거만 전달
+# 실제 Codex JSONL, Antigravity transcript(USER_INPUT·PLANNER_RESPONSE), 기존 훅 transcript를 모두 읽어 현재 사용자 턴의 근거만 전달
 normalized = []
 for entry in entries:
+    if entry.get("type") == "USER_INPUT" and isinstance(entry.get("content"), str):
+        match = re.search(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", entry["content"], re.S)
+        normalized.append(("user", [{"type": "text", "text": match.group(1) if match else entry["content"]}], {}))
+        continue
+    if entry.get("type") == "PLANNER_RESPONSE":
+        content = entry.get("content")
+        normalized.append(("assistant", [{"type": "text", "text": content}] if isinstance(content, str) else [], {}))
+        continue
     payload = entry.get("payload") or {}
     message = entry.get("message") or {}
     role = payload.get("role") or entry.get("type")

@@ -6,6 +6,20 @@
 				"command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/antigravity-hook-adapter.mjs\" session-start sync"
 			}
 		],
+		"PreInvocation": [
+			{
+				"type": "command",
+				"command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/antigravity-hook-adapter.mjs\" pre-invocation require-why-explanation"
+			},
+			{
+				"type": "command",
+				"command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/antigravity-hook-adapter.mjs\" pre-invocation require-status-verification"
+			},
+			{
+				"type": "command",
+				"command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/antigravity-hook-adapter.mjs\" pre-invocation require-single-best-practice"
+			}
+		],
 		"PreToolUse": [
 			{
 				"matcher": "run_command",
@@ -45,6 +59,10 @@
 				"hooks": [
 					{
 						"type": "command",
+						"command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-edit confirm-edit-on-report-request"
+					},
+					{
+						"type": "command",
 						"command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-edit block-em-dash-in-source"
 					},
 					{
@@ -54,6 +72,10 @@
 					{
 						"type": "command",
 						"command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-edit require-coderabbit-run"
+					},
+					{
+						"type": "command",
+						"command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-edit block-implementer-new-tests"
 					},
 					{
 						"type": "command",
@@ -79,11 +101,28 @@
 				]
 			},
 			{
+				"matcher": "invoke_subagent",
+				"hooks": [
+					{
+						"type": "command",
+						"command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-subagent enforce-swarm-for-team-roles"
+					},
+					{
+						"type": "command",
+						"command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-subagent block-reask-after-free-text-answer"
+					}
+				]
+			},
+			{
 				"matcher": "swarm",
 				"hooks": [
 					{
 						"type": "command",
 						"command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-swarm verify-swarm-role"
+					},
+					{
+						"type": "command",
+						"command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-swarm block-reask-after-free-text-answer"
 					}
 				]
 			},
@@ -97,6 +136,10 @@
 					{
 						"type": "command",
 						"command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-ask block-reask-after-free-text-answer"
+					},
+					{
+						"type": "command",
+						"command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-ask require-blueprint-before-harness-approval"
 					}
 				]
 			}
@@ -129,6 +172,10 @@
 			{
 				"type": "command",
 				"command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/antigravity-hook-adapter.mjs\" stop require-answer-before-edit"
+			},
+			{
+				"type": "command",
+				"command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/antigravity-hook-adapter.mjs\" stop require-ask-tool-for-decisions"
 			},
 			{
 				"type": "command",

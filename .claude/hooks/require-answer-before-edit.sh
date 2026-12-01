@@ -1,7 +1,7 @@
 #!/bin/sh
 # PreToolUse(Edit|Write|NotebookEdit, 파일 쓰는 Bash, AskUserQuestion)·Stop 훅(차단): 사용자 질문에 답하지 않은 채 파일을 고치거나 질문 창을 띄우거나 턴을 끝내는 것을 막음
 # "확인하고 다시 답변해"처럼 앞서 한 답을 다시 요구하는 지시도 답해야 할 질문으로 보고, "~하고 보고해"처럼 작업 뒤 결과 보고를 요구하는 지시는 질문으로 보지 않음
-# 질문 응답 여부 판정은 이 훅만 맡음. judge-unverified-claims.sh는 답의 내용(근거, 원인)만 판정함
+# 질문 응답 여부 판정은 이 훅만 맡음. block-unverified-claims.sh는 답의 내용(근거, 원인)만 판정함
 # Stop은 사용자 중단 시 실행되지 않아(Claude Code hooks 문서 Stop 절) 턴 끝 판정만으로는 부족함
 # 질문은 transcript의 이번 턴 사용자 메시지(턴 시작, 작업 중 메시지)에서 모으고, 의문형 후보가 없으면 판정기를 부르지 않음
 # 질문 창 직접 입력 질문은 판정하지 않음
@@ -66,6 +66,11 @@ def is_user_prompt(entry):
     # Antigravity transcript는 사용자 메시지를 USER_INPUT 문자열로 남김
     if entry.get("type") == "USER_INPUT":
         return isinstance(entry.get("content"), str)
+    # Codex JSONL은 payload.role == "user" 항목으로 사용자 메시지를 남김
+    payload = entry.get("payload") or {}
+    if payload.get("type") == "message" and payload.get("role") == "user":
+        text = text_of(payload.get("content"))
+        return bool(text.strip()) and not text.lstrip().startswith(("<hook_prompt", "<codex_internal_context", "<send_user_message_question_reply>"))
     if entry.get("type") != "user" or entry.get("isMeta"):
         return False
     content = (entry.get("message") or {}).get("content")
@@ -105,6 +110,9 @@ def prompt_of(entry):
         # 요청 본문만 쓰고 메타데이터 블록은 제외
         match = re.search(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", entry["content"], re.S)
         return match.group(1) if match else entry["content"]
+    payload = entry.get("payload") or {}
+    if payload.get("type") == "message" and payload.get("role") == "user":
+        return text_of(payload.get("content"))
     return text_of(entry["message"].get("content"))
 
 prompts = [user_text(prompt_of(entries[start]))]
@@ -118,6 +126,11 @@ for entry in entries[start + 1:]:
         prompts.append(user_text(str(attachment["prompt"])))
     if entry.get("type") == "PLANNER_RESPONSE" and isinstance(entry.get("content"), str):
         turn_texts.append(entry["content"])
+    payload = entry.get("payload") or {}
+    if payload.get("role") == "assistant":
+        for c in payload.get("content") or []:
+            if isinstance(c, dict) and c.get("type") in ("text", "output_text"):
+                turn_texts.append(c.get("text", ""))
     if entry.get("type") == "assistant":
         for c in (entry.get("message") or {}).get("content") or []:
             if isinstance(c, dict) and c.get("type") == "text":
@@ -166,7 +179,7 @@ if len(turn_text) > MAX_TURN_TEXT_CHARS:
     # 앞부분 답과 최근 답이 모두 판정기에 보이도록 앞과 끝을 이어 붙임
     turn_text = turn_text[:TURN_TEXT_HEAD_CHARS] + "\n…\n" + turn_text[-(MAX_TURN_TEXT_CHARS - TURN_TEXT_HEAD_CHARS):]
 turn_text = turn_text or "(없음)"
-asking = data.get("tool_name") == "AskUserQuestion"
+asking = data.get("tool_name") in ("AskUserQuestion", "request_user_input_async")
 action = "질문 창을 띄우" if asking else "파일을 고치"
 moment = f"{action}려는 지금까지" if event == "PreToolUse" else "턴을 끝내는 지금까지"
 judge_prompt = f"""[사용자 메시지](턴 시작 메시지, 작업 중에 보낸 메시지, ---로 구분)의 질문(붙여 넣은 내용 뒤에 단 질문 포함) 중 [이번 턴 응답 텍스트] 어디에서도 답하지 않은 것이 있는지 판정하고 JSON 한 줄만 출력한다.

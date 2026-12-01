@@ -1257,7 +1257,7 @@ test('.claude 판정 훅이 확인 미룸을 한 번 막고 질문 창 직접 �
 				[prompt, ...entries].map(entry => JSON.stringify(entry)).join('\n')
 			);
 
-			return spawnSync('sh', [resolve(H, '.claude/hooks/judge-unverified-claims.sh')], {
+			return spawnSync('sh', [resolve(H, '.claude/hooks/block-unverified-claims.sh')], {
 				input: JSON.stringify({
 					last_assistant_message: message,
 					transcript_path: transcript,
@@ -1329,7 +1329,7 @@ test('.claude 판정 훅이 사유에 통과가 포함되어도 차단 판정 �
 			);
 			chmodSync(judgeBin, 0o755);
 
-			return spawnSync('sh', [resolve(H, '.claude/hooks/judge-unverified-claims.sh')], {
+			return spawnSync('sh', [resolve(H, '.claude/hooks/block-unverified-claims.sh')], {
 				input: JSON.stringify({
 					session_id: session,
 					transcript_path: transcript,
@@ -1905,7 +1905,7 @@ for (const tool of ['.claude', '.codex']) {
 		});
 	});
 
-	// Claude는 같은 판정을 Stop의 judge-unverified-claims.sh에서 하므로 이 훅이 Codex에만 있음
+	// Claude는 같은 판정을 Stop의 block-unverified-claims.sh에서 하므로 이 훅이 Codex에만 있음
 	test(`${tool} 미확인 추측 보고 훅이 추측과 미확인이 한 문장에 있으면 한 번 막는다`, {
 		skip: tool !== '.codex'
 	}, () => {
@@ -1967,14 +1967,13 @@ for (const tool of ['.claude', '.codex']) {
 for (const tool of ['.claude', '.codex']) {
 	test(`${tool} 빈 예외 패턴이 확인 미룸 차단을 해제하지 않는다`, () => {
 		withTmp('portfolio-empty-exempt-', tmp => {
-			const name = tool === '.claude' ? 'judge-unverified-claims' : 'block-unverified-claims';
-			const hook = join(tmp, tool, 'hooks', `${name}.sh`);
+			const hook = join(tmp, tool, 'hooks', 'block-unverified-claims.sh');
 			const patterns = join(tmp, '.harness');
 			const judge = join(tmp, 'judge.sh');
 
 			mkdirSync(dirname(hook), { recursive: true });
 			mkdirSync(patterns);
-			writeFileSync(hook, readFileSync(resolve(H, tool, 'hooks', `${name}.sh`)));
+			writeFileSync(hook, readFileSync(resolve(H, tool, 'hooks', 'block-unverified-claims.sh')));
 			writeFileSync(
 				join(patterns, 'deferred-claims-pattern.txt'),
 				readFileSync(resolve(H, '.harness/deferred-claims-pattern.txt'))
@@ -2033,7 +2032,7 @@ test('클로드 미확인 판정 훅이 이번 턴 앞선 텍스트와 직전 �
 		writeFileSync(judgeBin, `#!/bin/sh\ncat >"${captured}"\necho '{"ok": true}'\n`);
 		chmodSync(judgeBin, 0o755);
 
-		const result = spawnSync('sh', [resolve(H, '.claude/hooks/judge-unverified-claims.sh')], {
+		const result = spawnSync('sh', [resolve(H, '.claude/hooks/block-unverified-claims.sh')], {
 			input: JSON.stringify({
 				session_id: 's1',
 				transcript_path: writeTranscript(tmp),
@@ -3378,3 +3377,89 @@ test('Codex 검증 훅이 프로젝트 타입 검사와 실행 가능한 테스�
 	record('pnpm test');
 	assert.equal(commit(), '');
 });
+
+test('Codex request_user_input_async는 미답변 질문 차단과 청사진 선행 검사를 모두 거친다', () => {
+	withTmp('codex-ask-parity-', tmp => {
+		const transcript = join(tmp, 'rollout.jsonl');
+		const judge = join(tmp, 'judge.sh');
+
+		writeFileSync(judge, '#!/bin/sh\ncat >/dev/null\necho \'{"unanswered": "왜 막힘?"}\'\n');
+		chmodSync(judge, 0o755);
+
+		const codexUser = text => ({
+			type: 'response_item',
+			payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] }
+		});
+
+		const codexAssistant = text => ({
+			type: 'response_item',
+			payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }
+		});
+
+		const codexSkillCall = {
+			type: 'response_item',
+			payload: {
+				type: 'function_call',
+				name: 'exec_command',
+				arguments: '{"cmd":"cat .agents/skills/harness-lab/SKILL.md"}'
+			}
+		};
+
+		writeFileSync(transcript, `${JSON.stringify(codexUser('왜 막힘?'))}\n`);
+
+		const answerCheck = spawnSync(
+			'sh',
+			[resolve(H, '.codex/hooks/require-answer-before-edit.sh')],
+			{
+				input: JSON.stringify({
+					hook_event_name: 'PreToolUse',
+					tool_name: 'request_user_input_async',
+					tool_input: { questions: [{ question: '진행?', options: ['예'] }] },
+					session_id: 'codex-ask-1',
+					transcript_path: transcript
+				}),
+				encoding: 'utf8',
+				env: { ...env, TMPDIR: tmp, STOP_JUDGE_BIN: judge }
+			}
+		);
+
+		assert.equal(answerCheck.status, 0, answerCheck.stderr);
+		assert.equal(JSON.parse(answerCheck.stdout).hookSpecificOutput.permissionDecision, 'deny');
+		assert.match(answerCheck.stdout, /질문 창을 띄우기 전에/);
+
+		const blueprintCheck = entries => {
+			writeFileSync(transcript, `${entries.map(entry => JSON.stringify(entry)).join('\n')}\n`);
+
+			return spawnSync('sh', [resolve(H, '.codex/hooks/require-blueprint-before-harness-approval.sh')], {
+				input: JSON.stringify({
+					hook_event_name: 'PreToolUse',
+					tool_name: 'request_user_input_async',
+					tool_input: {
+						questions: [{ question: '이 청사진을 적용할까요?', options: ['승인', '취소'] }]
+					},
+					transcript_path: transcript
+				}),
+				encoding: 'utf8'
+			});
+		};
+
+		assert.equal(blueprintCheck([codexUser('하네스 고쳐'), codexSkillCall, codexUser('진행')]).status, 2);
+		assert.equal(
+			blueprintCheck([
+				codexUser('하네스 고쳐'),
+				codexSkillCall,
+				codexAssistant('요약\n<harness-plan>{"skill":"harness-lab","changes":[]}</harness-plan>'),
+				codexUser('검토함')
+			]).status,
+			0
+		);
+
+		const codexConfig = JSON.parse(readFileSync(resolve(H, '.codex/hooks.json'), 'utf8'));
+		const preTools = JSON.stringify(codexConfig.hooks.PreToolUse);
+
+		assert.ok(preTools.includes('require-answer-before-edit.sh'));
+		assert.ok(preTools.includes('require-blueprint-before-harness-approval.sh'));
+		assert.ok(preTools.includes('request_user_input_async'));
+	});
+});
+

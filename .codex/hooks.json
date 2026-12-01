@@ -159,6 +159,19 @@
             "command": "sh \"$(git rev-parse --show-toplevel)/.codex/hooks/block-reask-after-free-text-answer.sh\""
           }
         ]
+      },
+      {
+        "matcher": "request_user_input_async",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$(git rev-parse --show-toplevel)/.codex/hooks/require-answer-before-edit.sh\""
+          },
+          {
+            "type": "command",
+            "command": "sh \"$(git rev-parse --show-toplevel)/.codex/hooks/require-blueprint-before-harness-approval.sh\""
+          }
+        ]
       }
     ],
     "PostToolUse": [
