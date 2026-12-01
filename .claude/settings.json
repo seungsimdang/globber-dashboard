@@ -248,7 +248,7 @@
 					},
 					{
 						"type": "command",
-						"command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/judge-unverified-claims.sh\"",
+						"command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/block-unverified-claims.sh\"",
 						"timeout": 90
 					},
 					{
