@@ -413,7 +413,14 @@ const agyEdit = transcriptPath => ({
 	cwd: H
 });
 
-test('Antigravity 질문 응답 훅이 USER_INPUT 질문을 agy 런타임 판정기에 넘기고 미답변이면 수정을 막음', () => {
+const agyStop = transcriptPath => ({
+	continuationActive: false,
+	lastAssistantMessage: '수정했습니다.',
+	transcriptPath,
+	cwd: H
+});
+
+test('Antigravity 질문 응답 훅이 USER_INPUT 질문을 agy 런타임 판정기에 넘기고 미답변이면 턴 종료를 막음', () => {
 	withAgyTranscript([agyUser('이거 왜 막힘?')], (transcript, dir) => {
 		const judge = join(dir, 'judge.sh');
 		const captured = join(dir, 'captured.txt');
@@ -424,14 +431,14 @@ test('Antigravity 질문 응답 훅이 USER_INPUT 질문을 agy 런타임 판정
 		);
 		chmodSync(judge, 0o755);
 
-		const out = runAdapter('pre-tool-edit', 'require-answer-before-edit', agyEdit(transcript), {
+		const out = runAdapter('stop', 'require-answer-before-edit', agyStop(transcript), {
 			STOP_JUDGE_BIN: judge,
 			TMPDIR: dir
 		});
 
 		const prompt = readFileSync(captured, 'utf8');
 
-		assert.equal(out.decision, 'deny');
+		assert.equal(out.decision, 'continue');
 		assert.ok(prompt.startsWith('antigravity\n'));
 		assert.ok(prompt.includes('이거 왜 막힘?'));
 		assert.ok(!prompt.includes('ADDITIONAL_METADATA'));
@@ -446,12 +453,12 @@ test('Antigravity 질문 응답 훅이 USER_INPUT 질문을 agy 런타임 판정
 			writeFileSync(judge, `#!/bin/sh\ncat >"${captured}"\necho '{"unanswered": null}'\n`);
 			chmodSync(judge, 0o755);
 
-			const out = runAdapter('pre-tool-edit', 'require-answer-before-edit', agyEdit(transcript), {
+			const out = runAdapter('stop', 'require-answer-before-edit', agyStop(transcript), {
 				STOP_JUDGE_BIN: judge,
 				TMPDIR: dir
 			});
 
-			assert.equal(out.decision, 'allow');
+			assert.notEqual(out.decision, 'continue');
 			assert.ok(readFileSync(captured, 'utf8').includes('리다이렉트 정규식 오탐입니다.'));
 		}
 	);
@@ -569,7 +576,7 @@ test('Antigravity hooks.json이 Antigravity 적용 훅을 모두 등록하고 �
 	);
 });
 
-test('Antigravity 질문 응답 훅이 pre-tool-bash·pre-tool-ask·stop에서도 정상/차단을 구분함', () => {
+test('Antigravity 질문 응답 훅이 pre-tool-bash·pre-tool-ask에서는 판정하지 않고 stop에서만 막음', () => {
 	withAgyTranscript([agyUser('왜 이 경로를 씀?')], (transcript, dir) => {
 		const judge = join(dir, 'judge.sh');
 
@@ -602,7 +609,7 @@ test('Antigravity 질문 응답 훅이 pre-tool-bash·pre-tool-ask·stop에서�
 				},
 				env
 			).decision,
-			'deny'
+			'allow'
 		);
 		assert.equal(
 			runAdapter(
@@ -620,7 +627,7 @@ test('Antigravity 질문 응답 훅이 pre-tool-bash·pre-tool-ask·stop에서�
 				},
 				env
 			).decision,
-			'deny'
+			'allow'
 		);
 		assert.equal(
 			runAdapter(
@@ -1122,6 +1129,47 @@ test('Antigravity PreInvocation 3종(이유·상태표·best practice)이 턴당
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+test('Antigravity PreToolUse update_steps에서 영어 전용 항목을 차단하고 한글 항목을 허용함', () => {
+	const blocked = runAdapter('pre-tool-todo', 'require-korean-todo', {
+		toolCall: {
+			id: 'call-todo-1',
+			name: 'update_steps',
+			args: {
+				steps: [
+					{ title: 'Switch to develop and inspect delta', status: 'in_progress' },
+					{ title: '테스트 검증', status: 'pending' }
+				]
+			}
+		},
+		cwd: H
+	});
+
+	assert.equal(blocked.decision, 'deny');
+	assert.match(blocked.reason, /Switch to develop and inspect delta/);
+
+	const allowed = runAdapter('pre-tool-todo', 'require-korean-todo', {
+		toolCall: {
+			id: 'call-todo-2',
+			name: 'update_steps',
+			args: {
+				steps: [
+					{ title: 'develop 브랜치 전환 및 변경 확인', status: 'in_progress' },
+					{ title: 'PR 생성', status: 'pending' }
+				]
+			}
+		},
+		cwd: H
+	});
+
+	assert.equal(allowed.decision, 'allow');
+
+	const hooksConfig = JSON.parse(readFileSync(join(H, '.agents/hooks.json'), 'utf8'));
+	const preToolUse = JSON.stringify(hooksConfig['harness-guards'].PreToolUse);
+
+	assert.ok(preToolUse.includes('update_steps'));
+	assert.ok(preToolUse.includes('require-korean-todo'));
 });
 
 
