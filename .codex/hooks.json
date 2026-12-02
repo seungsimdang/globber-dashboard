@@ -172,6 +172,15 @@
             "command": "sh \"$(git rev-parse --show-toplevel)/.codex/hooks/require-blueprint-before-harness-approval.sh\""
           }
         ]
+      },
+      {
+        "matcher": "update_plan",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$(git rev-parse --show-toplevel)/.codex/hooks/require-korean-todo.sh\""
+          }
+        ]
       }
     ],
     "PostToolUse": [

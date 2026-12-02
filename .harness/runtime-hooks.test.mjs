@@ -3463,3 +3463,95 @@ test('Codex request_user_input_async는 미답변 질문 차단과 청사진 선
 	});
 });
 
+for (const tool of ['.claude', '.codex']) {
+	test(`${tool} require-korean-todo 훅이 영문 전용 체크리스트를 차단하고 한글 항목을 허용한다`, () => {
+		// TodoWrite
+		assert.equal(
+			run(tool, 'require-korean-todo', {
+				hook_event_name: 'PreToolUse',
+				tool_name: 'TodoWrite',
+				tool_input: {
+					todos: [{ content: 'Run unit tests', activeForm: 'Running unit tests', status: 'in_progress' }]
+				}
+			}).status,
+			2
+		);
+		assert.equal(
+			run(tool, 'require-korean-todo', {
+				hook_event_name: 'PreToolUse',
+				tool_name: 'TodoWrite',
+				tool_input: {
+					todos: [{ content: '유닛 테스트 실행', activeForm: '유닛 테스트 실행 중', status: 'in_progress' }]
+				}
+			}).status,
+			0
+		);
+
+		// TaskCreate / TaskUpdate
+		assert.equal(
+			run(tool, 'require-korean-todo', {
+				hook_event_name: 'PreToolUse',
+				tool_name: 'TaskCreate',
+				tool_input: { subject: 'Fix login bug', description: 'details' }
+			}).status,
+			2
+		);
+		assert.equal(
+			run(tool, 'require-korean-todo', {
+				hook_event_name: 'PreToolUse',
+				tool_name: 'TaskCreate',
+				tool_input: { subject: '로그인 버그 수정', description: 'JWT token check' }
+			}).status,
+			0
+		);
+		assert.equal(
+			run(tool, 'require-korean-todo', {
+				hook_event_name: 'PreToolUse',
+				tool_name: 'TaskUpdate',
+				tool_input: { taskId: '1', status: 'completed' }
+			}).status,
+			0
+		);
+		assert.equal(
+			run(tool, 'require-korean-todo', {
+				hook_event_name: 'PreToolUse',
+				tool_name: 'TaskUpdate',
+				tool_input: { taskId: '1', subject: 'Update docs' }
+			}).status,
+			2
+		);
+
+		// Codex update_plan
+		assert.equal(
+			run(tool, 'require-korean-todo', {
+				hook_event_name: 'PreToolUse',
+				tool_name: 'update_plan',
+				tool_input: { plan: [{ step: 'Check git diff', status: 'in_progress' }] }
+			}).status,
+			2
+		);
+		assert.equal(
+			run(tool, 'require-korean-todo', {
+				hook_event_name: 'PreToolUse',
+				tool_name: 'update_plan',
+				tool_input: { plan: [{ step: 'git diff 확인', status: 'in_progress' }] }
+			}).status,
+			0
+		);
+	});
+}
+
+test('Claude·Codex 훅 설정에 require-korean-todo가 등록돼 있다', () => {
+	const claudePre = JSON.stringify(
+		JSON.parse(readFileSync(resolve(H, '.claude/settings.json'), 'utf8')).hooks.PreToolUse
+	);
+	const codexPre = JSON.stringify(
+		JSON.parse(readFileSync(resolve(H, '.codex/hooks.json'), 'utf8')).hooks.PreToolUse
+	);
+
+	assert.ok(claudePre.includes('TodoWrite|TaskCreate|TaskUpdate'));
+	assert.ok(claudePre.includes('require-korean-todo.sh'));
+	assert.ok(codexPre.includes('update_plan'));
+	assert.ok(codexPre.includes('require-korean-todo.sh'));
+});
+

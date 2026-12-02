@@ -142,6 +142,15 @@
 						"command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-ask require-blueprint-before-harness-approval"
 					}
 				]
+			},
+			{
+				"matcher": "update_steps",
+				"hooks": [
+					{
+						"type": "command",
+						"command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-todo require-korean-todo"
+					}
+				]
 			}
 		],
 		"PostToolUse": [

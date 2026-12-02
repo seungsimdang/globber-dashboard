@@ -1124,6 +1124,47 @@ test('Antigravity PreInvocation 3종(이유·상태표·best practice)이 턴당
 	}
 });
 
+test('Antigravity PreToolUse update_steps에서 영어 전용 항목을 차단하고 한글 항목을 허용함', () => {
+	const blocked = runAdapter('pre-tool-todo', 'require-korean-todo', {
+		toolCall: {
+			id: 'call-todo-1',
+			name: 'update_steps',
+			args: {
+				steps: [
+					{ title: 'Switch to develop and inspect delta', status: 'in_progress' },
+					{ title: '테스트 검증', status: 'pending' }
+				]
+			}
+		},
+		cwd: H
+	});
+
+	assert.equal(blocked.decision, 'deny');
+	assert.match(blocked.reason, /Switch to develop and inspect delta/);
+
+	const allowed = runAdapter('pre-tool-todo', 'require-korean-todo', {
+		toolCall: {
+			id: 'call-todo-2',
+			name: 'update_steps',
+			args: {
+				steps: [
+					{ title: 'develop 브랜치 전환 및 변경 확인', status: 'in_progress' },
+					{ title: 'PR 생성', status: 'pending' }
+				]
+			}
+		},
+		cwd: H
+	});
+
+	assert.equal(allowed.decision, 'allow');
+
+	const hooksConfig = JSON.parse(readFileSync(join(H, '.agents/hooks.json'), 'utf8'));
+	const preToolUse = JSON.stringify(hooksConfig['harness-guards'].PreToolUse);
+
+	assert.ok(preToolUse.includes('update_steps'));
+	assert.ok(preToolUse.includes('require-korean-todo'));
+});
+
 
 
 
