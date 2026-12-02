@@ -1,6 +1,6 @@
 // Antigravity(Gemini) 훅 입력(camelCase)을 Claude·Codex 공용 훅 형식으로 변환해 실행하는 어댑터
 // 사용법: node .agents/hooks/antigravity-hook-adapter.mjs <event> <hook-name> (stdin JSON)
-// event: session-start | pre-invocation | pre-tool-bash | pre-tool-ask | pre-tool-edit | pre-tool-subagent | pre-tool-swarm | post-tool-edit | stop
+// event: session-start | pre-invocation | pre-tool-bash | pre-tool-ask | pre-tool-todo | pre-tool-edit | pre-tool-subagent | pre-tool-swarm | post-tool-edit | stop
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -431,6 +431,26 @@ function handlePreToolAsk(input, hookName) {
 	return toPreToolDecision(runShellHook(script, payload, input.cwd));
 }
 
+// update_steps 호출 인자를 공용 체크리스트 훅으로 전달
+function handlePreToolTodo(input, hookName) {
+	const script = resolveHookScript(hookName);
+
+	if (!script) return { decision: 'allow' };
+
+	const args = input.toolCall?.args ?? {};
+
+	const payload = {
+		hook_event_name: 'PreToolUse',
+		tool_name: 'update_steps',
+		tool_input: args,
+		cwd: input.cwd || HARNESS_ROOT,
+		transcript_path: resolveTranscriptPath(input.transcriptPath),
+		session_id: input.conversationId ?? ''
+	};
+
+	return toPreToolDecision(runShellHook(script, payload, input.cwd));
+}
+
 function handlePreToolEdit(input, hookName) {
 	const script = resolveHookScript(hookName);
 
@@ -617,6 +637,9 @@ switch (event) {
 		break;
 	case 'pre-tool-ask':
 		output = handlePreToolAsk(input, hookName);
+		break;
+	case 'pre-tool-todo':
+		output = handlePreToolTodo(input, hookName);
 		break;
 	case 'pre-tool-edit':
 		output = handlePreToolEdit(input, hookName);

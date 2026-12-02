@@ -95,11 +95,6 @@
 					},
 					{
 						"type": "command",
-						"command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-answer-before-edit.sh\"",
-						"timeout": 90
-					},
-					{
-						"type": "command",
 						"command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-source-before-best-practice-edit.sh\""
 					}
 				]
@@ -132,11 +127,6 @@
 					{
 						"type": "command",
 						"command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-harness-lab-before-harness-edit.sh\""
-					},
-					{
-						"type": "command",
-						"command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-answer-before-edit.sh\"",
-						"timeout": 90
 					},
 					{
 						"type": "command",
@@ -205,12 +195,16 @@
 				"hooks": [
 					{
 						"type": "command",
-						"command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-answer-before-edit.sh\"",
-						"timeout": 90
-					},
+						"command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-blueprint-before-harness-approval.sh\""
+					}
+				]
+			},
+			{
+				"matcher": "TodoWrite|TaskCreate|TaskUpdate",
+				"hooks": [
 					{
 						"type": "command",
-						"command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-blueprint-before-harness-approval.sh\""
+						"command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-korean-todo.sh\""
 					}
 				]
 			}

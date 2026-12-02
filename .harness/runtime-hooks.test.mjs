@@ -1707,14 +1707,15 @@ test('재질문 차단이 풀린 상태에서 질문을 다음 메시지로 미�
 			}),
 			'block'
 		);
-		// 질문 창 답변 시 사용자 질문을 먼저 답하도록 AskUserQuestion도 질문 응답 훅을 거침
-		assert.ok(
-			JSON.parse(readFileSync(resolve(H, '.claude/settings.json'), 'utf8')).hooks.PreToolUse.some(
-				({ matcher, hooks }) =>
-					(matcher ?? '').split('|').includes('AskUserQuestion') &&
-					hooks.some(({ command }) => command.includes('require-answer-before-edit'))
-			)
-		);
+		// 질문 응답 훅은 PreToolUse 시점에 같은 응답의 답을 볼 수 없어 Stop에만 등록
+		const { hooks } = JSON.parse(readFileSync(resolve(H, '.claude', 'settings.json'), 'utf8'));
+		const registered = event =>
+			hooks[event].some(group =>
+				group.hooks.some(({ command }) => command.includes('require-answer-before-edit'))
+			);
+
+		assert.equal(registered('PreToolUse'), false);
+		assert.equal(registered('Stop'), true);
 	} finally {
 		rmSync(fixture, { recursive: true, force: true });
 	}
@@ -2055,7 +2056,7 @@ test('클로드 미확인 판정 훅이 이번 턴 앞선 텍스트와 직전 �
 });
 
 for (const tool of ['.claude', '.codex']) {
-	test(`${tool} 질문 응답 훅이 답하지 않은 질문이 있으면 파일 수정과 턴 종료를 막는다`, () => {
+	test(`${tool} 질문 응답 훅이 PreToolUse는 판정하지 않고 답하지 않은 질문이 있으면 턴 종료를 막는다`, () => {
 		const judge = (tmp, name, body) => {
 			const path = join(tmp, `${name}.sh`);
 
@@ -2122,111 +2123,56 @@ for (const tool of ['.claude', '.codex']) {
 			tool_input: { command }
 		});
 
+		const ask = { hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: {} };
 		const stop = { hook_event_name: 'Stop', last_assistant_message: '기록했습니다.' };
 		const unanswered = `echo '{"unanswered": "뭐가 문제임?"}'`;
 		const answered = `echo '{"unanswered": null}'`;
 		const question = '28-8462로 하면 되는데 뭐가 문제임?';
 
-		// 도구 호출 직전 응답 텍스트가 transcript에 빠질 수 있어 같은 질문 묶음의 수정은 1회만 막고 재시도는 통과
-		assert.deepEqual(decide(question, edit, unanswered), {
-			result: 'deny',
-			again: 'allow',
-			called: true
-		});
-		// 수정 차단 뒤에도 턴 끝 Stop 판정은 건너뛰지 않음
-		assert.deepEqual(decide(question, edit, unanswered, undefined, stop), {
-			result: 'deny',
-			again: 'block',
-			called: true
-		});
-		// 답한 질문 묶음은 한 번 통과하면 같은 턴에서 다시 판정하지 않음
-		assert.deepEqual(decide(question, edit, answered), {
-			result: 'allow',
-			again: 'allow',
-			called: true
-		});
-		// 의문형 후보가 없는 작업 지시는 판정기를 부르지 않음
-		assert.deepEqual(decide('D16 답변 기록해', edit, unanswered), {
-			result: 'allow',
-			again: 'allow',
-			called: false
-		});
-		assert.equal(decide(question, bash('cat a.md 2>/dev/null'), unanswered).called, false);
-		// /dev/null 뒤에 셸 구분자가 붙어도 파일 쓰기가 아님
-		assert.equal(decide(question, bash('cat a.md 2>/dev/null; ls'), unanswered).called, false);
-		assert.equal(decide(question, bash('cat a.md 2>/dev/null|head'), unanswered).called, false);
-		assert.equal(decide(question, bash('echo 기록 >> a.md; ls'), unanswered).result, 'deny');
-		assert.equal(decide(question, bash("sed -i '' 's/a/b/' a.md"), unanswered).result, 'deny');
-		assert.equal(decide(question, bash('echo 기록 > a.md'), unanswered).result, 'deny');
-		assert.equal(
-			decide(
-				question,
-				bash('python3 -c \'from pathlib import Path; Path("x").write_text("x")\''),
-				unanswered
-			).result,
-			'deny'
-		);
-		assert.equal(
-			decide(
-				question,
-				bash('python3 -c \'from pathlib import Path; Path("x").write_bytes(b"x")\''),
-				unanswered
-			).result,
-			'deny'
-		);
-		assert.equal(
-			decide(
-				question,
-				bash('python3 -c \'from pathlib import Path; print(Path("x").read_text())\''),
-				unanswered
-			).called,
-			false
-		);
+		// PreToolUse 시점에는 같은 응답의 앞 텍스트가 transcript에 없어 판정하지 않음
+		for (const input of [edit, ask, bash('echo 기록 > a.md'), bash("sed -i '' 's/a/b/' a.md")])
+			assert.deepEqual(decide(question, input, unanswered), {
+				result: 'allow',
+				again: 'allow',
+				called: false
+			});
 		// Stop은 같은 질문 묶음을 한 번만 막음
 		assert.deepEqual(decide(question, stop, unanswered), {
 			result: 'block',
 			again: 'allow',
 			called: true
 		});
-
-		// 미답변 판정이 한 번만 나오면 재판정 결과(답함)를 따라 통과
-		const flaky = `n=$(cat "$0.n" 2>/dev/null || echo 0); echo $((n + 1)) >"$0.n"; if [ "$n" = 0 ]; then ${unanswered}; else ${answered}; fi`;
-
-		assert.deepEqual(decide(question, edit, flaky), {
+		// 답한 질문 묶음은 통과
+		assert.deepEqual(decide(question, stop, answered), {
 			result: 'allow',
 			again: 'allow',
 			called: true
 		});
-		// 판정기가 고장 나면 통과
-		assert.equal(decide(question, edit, 'echo broken').result, 'allow');
-		// 응답 기록이 없는 질문 턴도 편집 전 판정하고, 질문 없는 작업 지시는 통과
-		assert.deepEqual(decide(question, edit, unanswered, []), {
-			result: 'deny',
-			again: 'allow',
-			called: true
-		});
-		assert.deepEqual(decide('D16 답변 기록해', edit, unanswered, []), {
+		// 의문형 후보가 없는 작업 지시는 판정기를 부르지 않음
+		assert.deepEqual(decide('D16 답변 기록해', stop, unanswered), {
 			result: 'allow',
 			again: 'allow',
 			called: false
 		});
+
+		// 미답변 판정이 한 번만 나오면 재판정 결과(답함)를 따라 통과
+		const flaky = `n=$(cat "$0.n" 2>/dev/null || echo 0); echo $((n + 1)) >"$0.n"; if [ "$n" = 0 ]; then ${unanswered}; else ${answered}; fi`;
+
+		assert.equal(decide(question, stop, flaky).result, 'allow');
+		// 판정기가 고장 나면 통과
+		assert.equal(decide(question, stop, 'echo broken').result, 'allow');
+		// 응답 기록이 없는 질문 턴은 막고, 질문 없는 작업 지시는 통과
 		assert.equal(decide(question, stop, unanswered, []).result, 'block');
+		assert.equal(decide('D16 답변 기록해', stop, unanswered, []).called, false);
 
-		// 답변 요구 지시도 판정기에 넘기고, 답 없이 질문 창을 띄우면 막음
-		const ask = { hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: {} };
-
-		assert.deepEqual(decide('확인하고 다시 답변해', ask, unanswered), {
-			result: 'deny',
-			again: 'allow',
-			called: true
-		});
-		assert.equal(decide('설명해', edit, unanswered).result, 'deny');
+		// 답변 요구 지시도 판정기에 넘김
+		assert.equal(decide('확인하고 다시 답변해', stop, unanswered).result, 'block');
+		assert.equal(decide('설명해', stop, unanswered).result, 'block');
 		// 작업 뒤 결과 보고를 요구하는 지시는 판정기를 부르지 않음
 		assert.equal(
-			decide('메모리 업데이트하고 훅으로 강제할 수 있는지 검토 후 보고해', edit, unanswered).called,
+			decide('메모리 업데이트하고 훅으로 강제할 수 있는지 검토 후 보고해', stop, unanswered).called,
 			false
 		);
-		assert.equal(decide('메모리 업데이트해', ask, unanswered).called, false);
 
 		// 질문 창 직접 입력 질문은 이 훅이 판정하지 않음
 		const freeText = {
@@ -2240,14 +2186,14 @@ for (const tool of ['.claude', '.codex']) {
 			}
 		};
 
-		assert.deepEqual(decide('진행해', edit, unanswered, undefined, undefined, [freeText]), {
+		assert.deepEqual(decide('진행해', stop, unanswered, undefined, undefined, [freeText]), {
 			result: 'allow',
 			again: 'allow',
 			called: false
 		});
 	});
 
-	test(`${tool} 질문 응답 훅이 의문형 메시지만 판정기에 넘기고 작업 알림과 화살표는 무시한다`, () => {
+	test(`${tool} 질문 응답 훅이 의문형 메시지만 판정기에 넘기고 작업 알림은 무시한다`, () => {
 		const run = (entries, input) =>
 			withTmp('portfolio-answer-scope-', tmp => {
 				const transcript = join(tmp, 'transcript.jsonl');
@@ -2267,11 +2213,7 @@ for (const tool of ['.claude', '.codex']) {
 				return existsSync(captured) ? readFileSync(captured, 'utf8') : null;
 			});
 
-		const edit = {
-			hook_event_name: 'PreToolUse',
-			tool_name: 'Edit',
-			tool_input: { file_path: 'a.md' }
-		};
+		const stop = { hook_event_name: 'Stop', last_assistant_message: '답했습니다.' };
 
 		const user = content => ({ type: 'user', uuid: 'u1', message: { content } });
 
@@ -2283,30 +2225,20 @@ for (const tool of ['.claude', '.codex']) {
 		const reply = text => ({ type: 'assistant', message: { content: [{ type: 'text', text }] } });
 
 		// 질문과 작업 지시가 섞이면 작업 지시는 판정기에 넘기지 않음
-		const mixed = run([user('이건 왜 막힘?'), queued('메모리 업데이트해')], edit);
+		const mixed = run([user('이건 왜 막힘?'), queued('메모리 업데이트해')], stop);
 
 		assert.ok(mixed.includes('이건 왜 막힘?'));
 		assert.ok(!mixed.includes('메모리 업데이트해'));
 		// 작업 알림 안의 물음표는 질문 후보가 아님
 		assert.equal(
-			run([user('<task-notification>\n<summary>끝났나?</summary>\n</task-notification>')], edit),
+			run([user('<task-notification>\n<summary>끝났나?</summary>\n</task-notification>')], stop),
 			null
 		);
 
 		// 긴 턴에서도 앞부분 답이 판정기 입력에 남음
-		const long = run([user('오탐임?'), reply('네. 오탐입니다.'), reply('가'.repeat(8000))], edit);
+		const long = run([user('오탐임?'), reply('네. 오탐입니다.'), reply('가'.repeat(8000))], stop);
 
 		assert.ok(long.includes('네. 오탐입니다.'));
-
-		// 스크립트 문자열 안의 화살표는 파일 리다이렉트가 아님
-		const bash = command => ({
-			hook_event_name: 'PreToolUse',
-			tool_name: 'Bash',
-			tool_input: { command }
-		});
-
-		assert.equal(run([user('오탐임?')], bash(`python3 -c 'print("a -> b")'`)), null);
-		assert.notEqual(run([user('오탐임?')], bash('echo 기록 > a.md')), null);
 	});
 }
 
@@ -2890,12 +2822,12 @@ for (const tool of ['.claude', '.codex']) {
 				chmodSync(judge, 0o755);
 			};
 
-			const check = (command, event = 'PreToolUse') => {
+			const check = (event = 'Stop') => {
 				const result = spawnSync('sh', [join(H, tool, 'hooks/require-answer-before-edit.sh')], {
 					input: JSON.stringify({
 						hook_event_name: event,
 						tool_name: 'Bash',
-						tool_input: { command },
+						tool_input: { command: 'echo 기록>a.md' },
 						session_id: 'same',
 						transcript_path: transcript
 					}),
@@ -2910,19 +2842,18 @@ for (const tool of ['.claude', '.codex']) {
 
 			writeTranscript();
 			verdict('exit 1');
-			assert.equal(check('echo 기록>a.md'), '');
+			assert.equal(check(), '');
 			verdict(`echo '{"unanswered": null}'`);
-			assert.equal(check('echo 기록>a.md'), '');
+			assert.equal(check(), '');
 			writeTranscript({
 				type: 'attachment',
 				attachment: { type: 'queued_command', prompt: '이게 맞는 건가' }
 			});
 			verdict('exit 1');
-			assert.equal(check('echo 기록>a.md'), '');
+			assert.equal(check(), '');
 			verdict(`echo '{"unanswered":"이게 맞는 건가"}'`);
-			assert.equal(check("echo 'A -> B'"), '');
-			assert.match(check('echo 기록>a.md'), /이게 맞는 건가/);
-			assert.equal(JSON.parse(check('', 'Stop')).decision, 'block');
+			assert.equal(check('PreToolUse'), '');
+			assert.equal(JSON.parse(check()).decision, 'block');
 		});
 	});
 }
@@ -3087,7 +3018,7 @@ for (const tool of ['.claude', '.codex']) {
 }
 
 for (const tool of ['.claude', '.codex'])
-	test(`${tool} 질문 응답 훅이 한 번 막은 질문은 작업 중 메시지가 추가돼도 다시 막지 않고 새 질문만 판정`, () => {
+	test(`${tool} 질문 응답 훅이 같은 질문 묶음은 Stop에서 한 번만 막고 작업 중 질문이 추가되면 다시 판정`, () => {
 		withTmp('portfolio-answer-each-', tmp => {
 			const transcript = join(tmp, 'transcript.jsonl');
 			const captured = join(tmp, 'prompt.txt');
@@ -3113,6 +3044,7 @@ for (const tool of ['.claude', '.codex'])
 				tool_input: { file_path: 'a.md' }
 			};
 
+			const stop = { hook_event_name: 'Stop', last_assistant_message: '진행합니다.' };
 			const start = { type: 'user', uuid: 'u1', message: { content: '왜 순서를 바꿈?' } };
 
 			const queued = prompt => ({
@@ -3121,17 +3053,14 @@ for (const tool of ['.claude', '.codex'])
 			});
 
 			write([start]);
-			assert.notEqual(call(edit), '');
-			// 작업 중 질문이 추가되면 새 질문만 판정기에 넘김
-			write([start, queued('이건 오탐임?')]);
-			assert.notEqual(call(edit), '');
-			assert.ok(readFileSync(captured, 'utf8').includes('이건 오탐임?'));
-			assert.ok(!readFileSync(captured, 'utf8').includes('왜 순서를 바꿈?'));
-			// 두 질문 모두 한 번씩 막았으면 질문이 아닌 메시지가 추가돼도 통과
-			write([start, queued('이건 오탐임?'), queued('진행해')]);
 			assert.equal(call(edit), '');
-			// 턴 끝 Stop은 모든 질문을 판정
-			assert.notEqual(call({ hook_event_name: 'Stop', last_assistant_message: '진행합니다.' }), '');
+			assert.notEqual(call(stop), '');
+			// 같은 질문 묶음은 Stop에서 한 번만 막음
+			assert.equal(call(stop), '');
+			// 작업 중 질문이 추가되면 묶음이 바뀌어 모든 질문을 다시 판정
+			write([start, queued('이건 오탐임?')]);
+			assert.notEqual(call(stop), '');
+			assert.ok(readFileSync(captured, 'utf8').includes('이건 오탐임?'));
 			assert.ok(readFileSync(captured, 'utf8').includes('왜 순서를 바꿈?'));
 		});
 	});
@@ -3378,7 +3307,7 @@ test('Codex 검증 훅이 프로젝트 타입 검사와 실행 가능한 테스�
 	assert.equal(commit(), '');
 });
 
-test('Codex request_user_input_async는 미답변 질문 차단과 청사진 선행 검사를 모두 거친다', () => {
+test('Codex request_user_input_async는 질문 응답 훅을 거치지 않고 청사진 선행 검사를 거친다', () => {
 	withTmp('codex-ask-parity-', tmp => {
 		const transcript = join(tmp, 'rollout.jsonl');
 		const judge = join(tmp, 'judge.sh');
@@ -3423,9 +3352,9 @@ test('Codex request_user_input_async는 미답변 질문 차단과 청사진 선
 			}
 		);
 
+		// PreToolUse 시점에는 같은 응답의 답을 볼 수 없어 질문 응답 훅은 판정하지 않음
 		assert.equal(answerCheck.status, 0, answerCheck.stderr);
-		assert.equal(JSON.parse(answerCheck.stdout).hookSpecificOutput.permissionDecision, 'deny');
-		assert.match(answerCheck.stdout, /질문 창을 띄우기 전에/);
+		assert.equal(answerCheck.stdout.trim(), '');
 
 		const blueprintCheck = entries => {
 			writeFileSync(transcript, `${entries.map(entry => JSON.stringify(entry)).join('\n')}\n`);
@@ -3457,9 +3386,101 @@ test('Codex request_user_input_async는 미답변 질문 차단과 청사진 선
 		const codexConfig = JSON.parse(readFileSync(resolve(H, '.codex/hooks.json'), 'utf8'));
 		const preTools = JSON.stringify(codexConfig.hooks.PreToolUse);
 
-		assert.ok(preTools.includes('require-answer-before-edit.sh'));
+		assert.ok(!preTools.includes('require-answer-before-edit'));
 		assert.ok(preTools.includes('require-blueprint-before-harness-approval.sh'));
 		assert.ok(preTools.includes('request_user_input_async'));
 	});
+});
+
+for (const tool of ['.claude', '.codex']) {
+	test(`${tool} require-korean-todo 훅이 영문 전용 체크리스트를 차단하고 한글 항목을 허용한다`, () => {
+		// TodoWrite
+		assert.equal(
+			run(tool, 'require-korean-todo', {
+				hook_event_name: 'PreToolUse',
+				tool_name: 'TodoWrite',
+				tool_input: {
+					todos: [{ content: 'Run unit tests', activeForm: 'Running unit tests', status: 'in_progress' }]
+				}
+			}).status,
+			2
+		);
+		assert.equal(
+			run(tool, 'require-korean-todo', {
+				hook_event_name: 'PreToolUse',
+				tool_name: 'TodoWrite',
+				tool_input: {
+					todos: [{ content: '유닛 테스트 실행', activeForm: '유닛 테스트 실행 중', status: 'in_progress' }]
+				}
+			}).status,
+			0
+		);
+
+		// TaskCreate / TaskUpdate
+		assert.equal(
+			run(tool, 'require-korean-todo', {
+				hook_event_name: 'PreToolUse',
+				tool_name: 'TaskCreate',
+				tool_input: { subject: 'Fix login bug', description: 'details' }
+			}).status,
+			2
+		);
+		assert.equal(
+			run(tool, 'require-korean-todo', {
+				hook_event_name: 'PreToolUse',
+				tool_name: 'TaskCreate',
+				tool_input: { subject: '로그인 버그 수정', description: 'JWT token check' }
+			}).status,
+			0
+		);
+		assert.equal(
+			run(tool, 'require-korean-todo', {
+				hook_event_name: 'PreToolUse',
+				tool_name: 'TaskUpdate',
+				tool_input: { taskId: '1', status: 'completed' }
+			}).status,
+			0
+		);
+		assert.equal(
+			run(tool, 'require-korean-todo', {
+				hook_event_name: 'PreToolUse',
+				tool_name: 'TaskUpdate',
+				tool_input: { taskId: '1', subject: 'Update docs' }
+			}).status,
+			2
+		);
+
+		// Codex update_plan
+		assert.equal(
+			run(tool, 'require-korean-todo', {
+				hook_event_name: 'PreToolUse',
+				tool_name: 'update_plan',
+				tool_input: { plan: [{ step: 'Check git diff', status: 'in_progress' }] }
+			}).status,
+			2
+		);
+		assert.equal(
+			run(tool, 'require-korean-todo', {
+				hook_event_name: 'PreToolUse',
+				tool_name: 'update_plan',
+				tool_input: { plan: [{ step: 'git diff 확인', status: 'in_progress' }] }
+			}).status,
+			0
+		);
+	});
+}
+
+test('Claude·Codex 훅 설정에 require-korean-todo가 등록돼 있다', () => {
+	const claudePre = JSON.stringify(
+		JSON.parse(readFileSync(resolve(H, '.claude/settings.json'), 'utf8')).hooks.PreToolUse
+	);
+	const codexPre = JSON.stringify(
+		JSON.parse(readFileSync(resolve(H, '.codex/hooks.json'), 'utf8')).hooks.PreToolUse
+	);
+
+	assert.ok(claudePre.includes('TodoWrite|TaskCreate|TaskUpdate'));
+	assert.ok(claudePre.includes('require-korean-todo.sh'));
+	assert.ok(codexPre.includes('update_plan'));
+	assert.ok(codexPre.includes('require-korean-todo.sh'));
 });
 
