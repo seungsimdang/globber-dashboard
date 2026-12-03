@@ -2410,7 +2410,11 @@ test('코덱스 완료 주장 검사가 실제 JSONL의 최신 사용자 요청�
 				},
 				{
 					type: 'response_item',
-					payload: { type: 'function_call_output', output: 'CURRENT-RESIDUE: remaining.test.mjs' }
+					payload: { type: 'function_call_output', call_id: 'first', output: 'PermissionError: remaining.test.mjs' }
+				},
+				{
+					type: 'response_item',
+					payload: { type: 'function_call_output', call_id: 'retry', output: 'CURRENT-RESIDUE: remaining.test.mjs' }
 				},
 				{
 					type: 'response_item',
@@ -2452,7 +2456,8 @@ test('코덱스 완료 주장 검사가 실제 JSONL의 최신 사용자 요청�
 		assert.ok(prompt.includes('임시 파일 남기지 마'));
 		assert.ok(prompt.includes('update_plan:'));
 		assert.ok(prompt.includes('in_progress'));
-		assert.ok(prompt.includes('CURRENT-RESIDUE'));
+		assert.ok(prompt.indexOf('call_id=first: PermissionError') < prompt.indexOf('call_id=retry: CURRENT-RESIDUE'));
+		assert.ok(prompt.includes('동일 대상의 후속 성공이나 읽기 확인'));
 		assert.ok(prompt.includes('EARLIER-EXPLANATION'));
 		assert.ok(!prompt.includes('OLD-EVIDENCE'));
 		assert.ok(prompt.includes('허브 push나 PR 생성'));

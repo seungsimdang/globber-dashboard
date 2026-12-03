@@ -251,6 +251,14 @@
             "command": "python3 \"$(git rev-parse --show-toplevel)/.codex/hooks/delegation-wait.py\""
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$(git rev-parse --show-toplevel)/.codex/hooks/workflow-gate.py\""
+          }
+        ]
       }
     ],
     "SubagentStop": [
@@ -259,6 +267,14 @@
           {
             "type": "command",
             "command": "python3 \"$(git rev-parse --show-toplevel)/.codex/hooks/delegation-wait.py\""
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$(git rev-parse --show-toplevel)/.codex/hooks/workflow-gate.py\""
           }
         ]
       }
