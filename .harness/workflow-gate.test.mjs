@@ -194,3 +194,53 @@ test('워크플로 검사기의 잘못된 CLI 입력과 판정기 응답을 처�
   const missing = call('Stop', { last_assistant_message: '보고' }, { WORKFLOW_TEST_VERDICT: 'null' });
   assert.match(missing.stderr, /의미 판정은 미확인/);
 }));
+
+test('지정 검토자의 역할과 반환 상태를 현재 커밋 근거로 보존한다', () => fixture(({ call, env }) => {
+  call('SubagentStart', { agent_id: 'reviewer', agent_type: 'code-reviewer' });
+  call('SubagentStart', { agent_id: 'unrelated', agent_type: 'qa-engineer' });
+  call('SubagentStop', { agent_id: 'reviewer', last_assistant_message: '리뷰 결과' });
+  call('SubagentStop', { agent_id: 'unrelated', last_assistant_message: 'QA 결과' });
+  const state = JSON.parse(readFileSync(join(env.CODEX_WORKFLOW_GATE_DIR, requireStateName(env.CODEX_WORKFLOW_GATE_DIR)), 'utf8'));
+  assert.deepEqual(Object.keys(state.review_agents), ['reviewer']);
+  assert.equal(state.review_agents.reviewer.role, 'code-reviewer');
+  assert.match(state.review_agents.reviewer.commit, /^[a-f0-9]{40}$/);
+  assert.equal(state.review_agents.reviewer.result, 'returned');
+}));
+
+test('본문 없는 검토자 종료는 결과 반환으로 기록하지 않는다', () => fixture(({ call, env }) => {
+  call('SubagentStart', { agent_id: 'reviewer', agent_type: 'security-reviewer' });
+  call('SubagentStop', { agent_id: 'reviewer' });
+  const state = JSON.parse(readFileSync(join(env.CODEX_WORKFLOW_GATE_DIR, requireStateName(env.CODEX_WORKFLOW_GATE_DIR)), 'utf8'));
+  assert.equal(state.review_agents.reviewer.result, 'stopped');
+}));
+
+test('재리뷰 역할과 후속 진단 및 조기 종료 근거를 판정기에 전달한다', () => fixture(({ call, tool, temp, verify }) => {
+  const captured = join(temp, 'judge-input.json');
+  const transcript = join(temp, 'transcript.jsonl');
+  const judge = join(temp, 'bin/codex');
+  writeFileSync(judge, `#!/usr/bin/env python3\nimport pathlib,sys\npathlib.Path(${JSON.stringify(captured)}).write_text(sys.stdin.read())\npathlib.Path(sys.argv[sys.argv.index("-o")+1]).write_text('{"block": false, "reason": "허용"}')\n`);
+  chmodSync(judge, 0o755);
+  call('UserPromptSubmit', { prompt: '인계 문서를 읽고 지정 검토자가 T07·T08 재리뷰 후 인계한다.' });
+  assert.equal(verify().status, 0);
+  tool('collaborationspawn_agent', { agent_type: 'code-reviewer', task_name: 't07', message: '현재 단계 T07 재리뷰' });
+  let input = JSON.parse(readFileSync(captured, 'utf8'));
+  assert.equal(input.proposed_action.delegation.agent_type, 'code-reviewer');
+  assert.match(input.policy, /그 리뷰의 완료를 먼저 요구하지 않는다/);
+
+  call('UserPromptSubmit', { prompt: '호출 차단 이유와 오탐 여부를 검토하고 보고해.' });
+  const events = [
+    { type: 'function_call', name: 'update_plan', call_id: 'plan', arguments: '{"status":"pending"}' },
+    { type: 'function_call_output', call_id: 'read1', output: '{"exit_code":1,"output":"실패"}' },
+    { type: 'function_call_output', call_id: 'read2', output: '{"exit_code":0,"output":"민감할 수 있는 본문"}' }
+  ];
+  writeFileSync(transcript, events.map(payload => JSON.stringify({ payload })).join('\n'));
+  call('Stop', { transcript_path: transcript, last_assistant_message: '호출 차단 원인을 확인했습니다.' });
+  input = JSON.parse(readFileSync(captured, 'utf8'));
+  assert.match(input.user_instructions.at(-1), /오탐 여부/);
+  assert.match(input.policy, /현재 권한으로 실행 가능한 다음 행동/);
+  assert.deepEqual(input.verification.recent_tool_events.slice(1), [
+    { call_id: 'read1', result: 'failure' },
+    { call_id: 'read2', result: 'success' }
+  ]);
+  assert.ok(!JSON.stringify(input).includes('민감할 수 있는 본문'));
+}));
