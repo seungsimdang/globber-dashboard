@@ -30,7 +30,7 @@ Project Manager, Designer, Frontend/Backend Developer, Code Reviewer, Security R
 
 ## 실행 모드
 
-Hybrid. 요구사항·설계·API 명세·리뷰·QA는 Agent Team으로 진행 상태와 발견을 공유하고, 코드를 수정하는 구현 Task(T05/T06)와 게이트 재작업은 `Agent(isolation: "worktree")`로 격리한 Subagent로 실행한다.
+Hybrid. 요구사항·설계·API 명세·리뷰·QA는 Agent Team으로 진행 상태와 발견을 공유하고, 코드를 수정하는 구현 Task(T05/T06)와 게이트 재작업은 7번의 런타임별 방식에 따라 역할마다 별도 Git worktree에서 실행한다.
 
 | Task | 실행 모드 | 진행 상태 | 결과 전달 |
 | --- | --- | --- | --- |
@@ -84,11 +84,11 @@ Hybrid. 요구사항·설계·API 명세·리뷰·QA는 Agent Team으로 진행 
 5. **T02 완료 후 사용자 확인 게이트.** `requirements.md` 저장 직후, orchestrator는 기능 분해·수용 기준·edge case 요약을 사용자에게 보고하고 명시적 승인을 받은 뒤에만 T03/T04로 진행한다. 요구사항은 design-spec·api-spec·구현이 그 위에 쌓이는 기준 산출물이므로 이 지점에서 방향을 확정한다. 사용자가 수정을 요청하면 project-manager에게 반영 지시 후 T02를 재실행하고, 다시 이 게이트를 거친다. **이 게이트는 Task Team 전용이다** - bug-team-orchestrator에는 이런 사전 승인 게이트가 없으므로(수정 방향이 불명확할 때만 확인), 두 orchestrator의 승인 지점을 혼동해 명세에 없는 게이트를 임의로 추가하지 않는다.
 6. T03(디자인)과 T04(API 명세)는 T02 완료 및 위 확인 게이트 통과 후 **병렬**로 진행한다.
 7. **T05(프론트엔드)와 T06(백엔드) 병렬 구간 - worktree 격리로 진행한다.** T05는 T03·T04 완료 후, T06은 T04 완료 후 시작하며 두 Task는 병렬이다. 둘 다 같은 소스 트리를 동시에 수정하므로:
-   - **격리 worktree는 저장소 기본 base(`origin/HEAD`)에서 분기된다 - 로컬 HEAD가 아니다.** Codex에는 Claude의 `worktree.baseRef` 설정이 없으므로 산출물(`00-input.md`, `requirements.md`, `design-spec.md`, `api-spec.md`)을 먼저 커밋하고 `origin`에 push한 뒤 스폰한다.
-   - **orchestrator가 `Agent` 도구로 두 구현자를 스폰하며 `isolation: "worktree"` 파라미터를 지정한다** - 예: `Agent(subagent_type: "frontend-developer", isolation: "worktree", name: "task-t05-frontend", ...)`, `Agent(subagent_type: "backend-developer", isolation: "worktree", name: "task-t06-backend", ...)`. 구현자 subagent는 **`EnterWorktree`를 직접 호출하지 않는다** (관리형/child 세션에서 실패). Codex가 스폰 시점에 `.codex/worktrees/<name>/`에 worktree를 만들고 격리를 강제한다.
+   - **Codex**: orchestrator가 `git rev-parse HEAD`로 통합 기준 커밋을 확인한다. `git worktree add -b <역할-브랜치> <절대경로> <기준-SHA>`로 역할별 워크트리를 순서대로 만든다. 각 워크트리의 HEAD, 브랜치, 경로와 메인 체크아웃 상태를 확인한 뒤 `collaboration.spawn_agent`에 지정된 `agent_type`과 `fork_turns: "none"`을 사용한다. 절대경로를 지시문에 넣어 모든 파일·Git 작업의 `workdir`을 그 워크트리로 제한한다. 필요한 미커밋 리뷰 판정은 위임문에 전달한다. 로컬 기준 커밋으로 생성하므로 이를 위해 원격에 push할 필요가 없다.
+   - **네이티브 격리 옵션을 사용하는 런타임**: orchestrator가 `Agent`를 호출할 때 지원되는 `isolation: "worktree"`로 각 구현자의 작업 경로를 지정한다. 네이티브 워크트리의 기준 브랜치와 선행 산출물 반영은 `docs/agent-rules/git-safety.md`를 따른다. 구현자는 배정된 워크트리에서 시작한다.
    - 스폰 프롬프트에 "커밋하지 마라 - orchestrator가 병합·커밋한다", "지정된 파일 범위 밖은 건드리지 마라", "새 테스트는 작성하지 말고 깨진 기존 테스트만 갱신하라, 검증은 폴더 지정 없이 전체 테스트로 하라"를 명시하고, `docs/agent-rules/git-safety.md`를 Read로 읽도록 지시한다.
-   - **두 `Agent` 호출을 같은 메시지에 묶지 말고 별도 메시지로 하나씩 디스패치한다.** 같은 base 브랜치로 `isolation: "worktree"` 호출을 동시에 여러 개 보내면 `git worktree add` 경합으로 한쪽이 메인 체크아웃에서 조용히 작업하도록 폴백될 수 있다(`docs/agent-rules/git-safety.md` 참고). 각 호출은 즉시 반환되므로 나눠 보내도 이후 두 구현자는 그대로 병렬로 작업한다. 스폰 직후 `git worktree list`/`git branch --show-current`로 각 worktree가 기대한 커밋에서 분기됐는지 확인하고, 어긋나면 `TaskStop`으로 중단 후 메인 체크아웃을 원래 브랜치로 되돌리고 재스폰한다.
-8. **T05·T06 병합 및 재검증.** 두 Task가 모두 완료되면 orchestrator가 각 격리 worktree의 브랜치를 원래 작업 브랜치로 병합한다. (`Agent` 결과가 변경이 있었던 worktree의 경로·브랜치를 반환한다.)
+   - 역할 호출은 순서대로 디스패치한다. 배정 경로 또는 기준 커밋이 어긋나면 해당 작업을 중단하고 격리를 바로잡은 뒤 다시 호출한다. Codex에서 이 경로 지정은 Git 변경 범위를 나눈다. 프로세스 권한은 런타임의 파일 접근 정책을 따른다.
+8. **T05·T06 병합 및 재검증.** 두 Task가 모두 완료되면 orchestrator가 배정한 워크트리에서 추적·미추적 변경과 소유 범위를 확인한 뒤 검토한 변경을 원래 작업 브랜치로 통합한다.
    - 병합은 orchestrator가 직접 수행하거나 사람 승인을 받아 진행한다. 병합 충돌이 나면 임의로 한쪽을 선택하지 않고 충돌 파일과 각 변경 내용을 사람에게 보고한 뒤 지시를 기다린다. (파일 범위를 분리해 스폰했으면 충돌이 없어야 정상이다.)
    - 병합 후 각 담당자의 완료 보고를 그대로 믿지 말고, orchestrator가 직접 `git status`/`git diff`와 `docs/agent-rules/project.md`의 타입 검사·전체 테스트 명령으로 재검증한다.
    - **재검증에서 테스트가 실패하면 "이번 변경과 무관해 보인다"는 인상만으로 넘기지 않는다.** 실제 근본 원인을 확인한 뒤에만 무관하다고 결론 내린다. 특히 에러 스택/경로에 `.codex/worktrees/`가 등장하면, 정리되지 않은 다른 worktree 내부 중복 파일까지 테스트 러너가 스캔해 생긴 오염(worktree별 독립 `node_modules`로 인한 라이브러리 중복 로드 등)은 아닌지부터 확인한다. 테스트 러너 설정의 제외 목록(예: `vitest.config.ts`의 `test.exclude`)에 `.codex/worktrees/**`가 있는지도 함께 확인한다.
@@ -113,11 +113,11 @@ Hybrid. 요구사항·설계·API 명세·리뷰·QA는 Agent Team으로 진행 
 
 - 사용자가 명시적으로 승인했거나 지시한 경우
 - 수정 범위가 단순하고 복잡한 도메인 판단이 필요 없는 경우(예: 조건문 수정, 예외 처리 추가, 주석/문서 갱신)
-- 단독 편집이라 다른 세션·subagent와의 동시 편집 충돌 위험이 없는 경우(현재 worktree에 다른 active subagent가 없음 - `docs/agent-rules/git-safety.md` 원칙과 동일선상). 확인 방법: `git status`에 자신이 만들지 않은 미커밋 변경(수정·삭제·신규)이 없고, `ListAgents`에 같은 저장소를 쓰는 다른 세션이 없을 것. 둘 중 하나라도 해당하면 이 예외를 쓰지 않고 `Agent(isolation: "worktree")`로 위임한다(사용자가 직접 진행을 지시한 경우 제외)
+- 단독 편집이라 다른 세션·subagent와의 동시 편집 충돌 위험이 없는 경우(현재 worktree에 다른 active subagent가 없음 - `docs/agent-rules/git-safety.md` 원칙과 동일선상). 확인 방법: `git status`에 자신이 만들지 않은 미커밋 변경(수정·삭제·신규)이 없고, 작업자 목록에 같은 저장소를 쓰는 다른 세션이 없을 것. 둘 중 하나라도 해당하면 7번의 런타임별 워크트리 절차로 위임한다(사용자가 직접 진행을 지시한 경우 제외).
 
 이 경우에도 수정 후 재검증(`docs/agent-rules/project.md`의 검증 명령)은 위임 여부와 무관하게 그대로 수행하고, T07/T08 재리뷰는 11번 기준(Low 이하만 수정했으면 생략)을 따른다.
 10. Phase 전환마다 `TaskGet`으로 완료 상태를 확인하고 지연이 있으면 `SendMessage`로 원인을 파악한다.
-11. 9-1 게이트에서 재작업이 결정된 finding은 해당 개발자에게 수정 지시 후 관련 리뷰(T07/T08)를 재실행한다. 재리뷰 지시문의 검토 범위는 (a) 이전 finding의 해결 여부와 (b) 이번 재작업 diff가 새로 만든 코드로 한정하고, 재작업 diff 주변의 기존 코드를 새로 훑게 하지 않는다. 재작업이 끝나 더 고칠 Medium 이상이 없으면, T09로 넘어가기 전에 사이클 전체 diff(사이클 시작 커밋부터 현재까지)를 대상으로 T07/T08 최종 리뷰를 1회 실행한다. 최종 리뷰 파일도 `code-review-{n}.md`/`security-review-{n}.md` 번호 규칙을 따르고, 지시문에 "사이클 전체 최종 리뷰"임을 명시한다. 최종 리뷰의 finding도 9-1의 2차 이후 기준을 따른다. 재작업도 병렬이거나 다른 세션이 같은 브랜치를 공유 편집 중이라는 신호(`git worktree list`의 살아 있는 worktree, `git status`의 남의 미커밋 변경)가 보이면 T05/T06처럼 `Agent(... isolation: "worktree" ...)`로 격리해 스폰한 뒤 orchestrator가 병합한다. 단독·소범위 수정이고 동시 편집 위험이 없으면 9-1 게이트 예외 규정에 따라 orchestrator가 메인 체크아웃에서 직접 수정할 수 있다.
+11. 9-1 게이트에서 재작업이 결정된 finding은 해당 개발자에게 수정 지시 후 관련 리뷰(T07/T08)를 재실행한다. 재리뷰 지시문의 검토 범위는 (a) 이전 finding의 해결 여부와 (b) 이번 재작업 diff가 새로 만든 코드로 한정하고, 재작업 diff 주변의 기존 코드를 새로 훑게 하지 않는다. 재작업이 끝나 더 고칠 Medium 이상이 없으면, T09로 넘어가기 전에 사이클 전체 diff(사이클 시작 커밋부터 현재까지)를 대상으로 T07/T08 최종 리뷰를 1회 실행한다. 최종 리뷰 파일도 `code-review-{n}.md`/`security-review-{n}.md` 번호 규칙을 따르고, 지시문에 "사이클 전체 최종 리뷰"임을 명시한다. 최종 리뷰의 finding도 9-1의 2차 이후 기준을 따른다. 재작업도 병렬이거나 다른 세션이 같은 브랜치를 공유 편집 중이라는 신호(`git worktree list`의 살아 있는 worktree, `git status`의 남의 미커밋 변경)가 보이면 7번의 런타임별 워크트리 절차로 위임하고 orchestrator가 통합한다. 단독·소범위 수정이고 동시 편집 위험이 없으면 9-1 게이트 예외 규정에 따라 orchestrator가 메인 체크아웃에서 직접 수정할 수 있다.
 
    **Low 이하만 수정한 재작업은 재리뷰를 생략한다.** 이번 재작업에서 고친 finding이 모두 Low 이하(9-1에서 사용자가 이번 사이클 포함으로 결정한 Low 포함)면 그 재작업에 대한 T07/T08 재리뷰를 실행하지 않는다. 재검증(`docs/agent-rules/project.md`의 검증 명령)은 그대로 수행하고, `triage-N.md`에 재리뷰 생략과 그 근거(고친 finding 목록과 심각도)를 남긴다. Medium 이상이 하나라도 섞여 있으면 생략하지 않는다. 사이클 전체 최종 리뷰 뒤 Low 이하만 고쳤으면 최종 리뷰를 다시 실행하지 않고 T09로 넘어간다.
 12. security-reviewer 자체 차단 기준(Critical/High 미수정 시 배포 비승인)과 9-1 게이트의 재작업 판단은 별개다 - reviewer는 배포 승인/비승인만 판단하고, orchestrator는 "당장 고칠지 백로그로 미룰지"를 9-1 게이트로 최종 결정한다. Critical/High가 남아있으면 재작업 없이 다음 단계로 진행하지 않는다.
