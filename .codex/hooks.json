@@ -153,6 +153,15 @@
         ]
       },
       {
+        "matcher": "spawn_agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$(git rev-parse --show-toplevel)/.codex/hooks/require-abs-path-for-ignored.sh\""
+          }
+        ]
+      },
+      {
         "matcher": "request_user_input_async",
         "hooks": [
           {
