@@ -4,7 +4,7 @@ Task Team의 T05(frontend)/T06(backend), Bug Team의 병렬 T03-fix처럼 여러
 
 ### worktree 격리 (주 방어선)
 
-**Codex Task Team**은 `.agents/skills/task-team-orchestrator/SKILL.md` 7번의 Codex 절차로 역할별 worktree를 배정한다. 아래의 네이티브 `Agent(isolation: "worktree")` 호출, 기본 원격 기준 브랜치, 자동 정리 설명은 해당 기능이 있는 도구를 위한 것이다. Codex에서 공용 역할 카드의 격리 지시는 배정된 절대 worktree 경로에서 작업하는 방식으로 적용한다. 작업 범위, 충돌 방지, 정리 규칙은 동일하다.
+**Codex Task Team**은 `.agents/skills/task-team-orchestrator/SKILL.md` T05·T06 병렬 구간의 Codex 절차로 역할별 worktree를 배정한다. 아래의 네이티브 `Agent(isolation: "worktree")` 호출, 기본 원격 기준 브랜치, 자동 정리 설명은 해당 기능이 있는 도구를 위한 것이다. Codex에서 공용 역할 카드의 격리 지시는 배정된 절대 worktree 경로에서 작업하는 방식으로 적용한다. 작업 범위, 충돌 방지, 정리 규칙은 동일하다.
 
 **worktree 진입 여부를 병렬 실행 여부로 판단하지 않는다.** 작업 시작 전 반드시 `git worktree list`로 저장소 상태를 먼저 확인한다. 메인 체크아웃 외에 살아 있는 worktree(`prunable` 표시 없음)가 있으면, 이 저장소는 다른 세션이 동시에 사용 중인 것으로 간주한다 - 자신이 처리할 Task가 하나뿐이거나 이 orchestration 내부에서 병렬 실행을 하지 않더라도 동일하게 적용한다. 브랜치 개수는 근거로 쓰지 않는다. 한 체크아웃은 브랜치 하나만 쓰므로 worktree 없는 브랜치는 다른 세션이 쓰고 있을 수 없고, 원격·병합 완료 브랜치는 늘 남아 있어 오탐만 만든다.
 

@@ -30,7 +30,7 @@ Project Manager, Designer, Frontend/Backend Developer, Code Reviewer, Security R
 
 ## 실행 모드
 
-Hybrid. 요구사항·설계·API 명세·리뷰·QA는 Agent Team으로 진행 상태와 발견을 공유하고, 코드를 수정하는 구현 Task(T05/T06)와 게이트 재작업은 7번의 런타임별 방식에 따라 역할마다 별도 Git worktree에서 실행한다.
+Hybrid. 요구사항·설계·API 명세·리뷰·QA는 Agent Team으로 진행 상태와 발견을 공유하고, 코드를 수정하는 구현 Task(T05/T06)와 게이트 재작업은 T05·T06 병렬 구간의 런타임별 방식에 따라 역할마다 별도 Git worktree에서 실행한다.
 
 | Task | 실행 모드 | 진행 상태 | 결과 전달 |
 | --- | --- | --- | --- |
@@ -78,7 +78,7 @@ Hybrid. 요구사항·설계·API 명세·리뷰·QA는 Agent Team으로 진행 
 ## Agent Team 실행 흐름
 
 1. 사용자 요청을 원문 그대로 구조화하고 모호한 항목과 승인 지점을 플래그하여 `artifacts/task-team/00-input.md`에 저장한다. (분석·해석 없이 intake만)
-2. `TeamCreate`로 아래 표의 7명을 구성한다. 도구 검색에 `TeamCreate`가 나오지 않는 환경이면 팀을 만들지 않고 각 Task 담당을 `Agent(subagent_type: "<팀원>")` subagent로 하나씩 스폰한다. 이때 진행 상태는 orchestrator가 `TaskUpdate`로 대리 갱신하고, 결과는 subagent 반환값과 `artifacts/task-team/` 파일로 받으며, 팀원 간 발견 공유는 orchestrator가 다음 스폰 지시문에 넣어 전달한다. `TeamDelete`·`TeamCreate`를 쓰는 14번과 하이브리드 전환의 팀 재구성은 건너뛴다.
+2. `TeamCreate`로 아래 표의 7명을 구성한다. 도구 검색에 `TeamCreate`가 나오지 않는 환경이면 팀을 만들지 않고 각 Task 담당을 `Agent(subagent_type: "<팀원>")` subagent로 하나씩 스폰한다. 이때 진행 상태는 orchestrator가 `TaskUpdate`로 대리 갱신하고, 결과는 subagent 반환값과 `artifacts/task-team/` 파일로 받으며, 팀원 간 발견 공유는 orchestrator가 다음 스폰 지시문에 넣어 전달한다. `TeamDelete`·`TeamCreate`를 쓰는 팀 정리 단계과 하이브리드 전환의 팀 재구성은 건너뛴다.
 3. `TaskCreate`로 T01~T09를 의존 관계와 함께 등록한다.
 4. 팀원들은 자기 Task 시작 시 `TaskUpdate(status: in_progress)`로 갱신한다.
 5. **T02 완료 후 사용자 확인 게이트.** `requirements.md` 저장 직후, orchestrator는 기능 분해·수용 기준·edge case 요약을 사용자에게 보고하고 명시적 승인을 받은 뒤에만 T03/T04로 진행한다. 요구사항은 design-spec·api-spec·구현이 그 위에 쌓이는 기준 산출물이므로 이 지점에서 방향을 확정한다. 사용자가 수정을 요청하면 project-manager에게 반영 지시 후 T02를 재실행하고, 다시 이 게이트를 거친다. **이 게이트는 Task Team 전용이다** - bug-team-orchestrator에는 이런 사전 승인 게이트가 없으므로(수정 방향이 불명확할 때만 확인), 두 orchestrator의 승인 지점을 혼동해 명세에 없는 게이트를 임의로 추가하지 않는다.
@@ -95,39 +95,41 @@ Hybrid. 요구사항·설계·API 명세·리뷰·QA는 Agent Team으로 진행 
    - 재검증이 끝난 worktree는 `git worktree remove`로 정리한다(변경이 없던 worktree는 Codex가 자동 정리). 미커밋 변경사항이 남아있으면 먼저 병합했는지 확인 후 정리한다.
 9. **T07(코드 리뷰)과 T08(보안)** 은 T05·T06 병합·재검증 후 **병렬**로 진행한다. 둘 다 코드를 수정하지 않고 읽기 위주이므로 별도 worktree 없이 병합된 작업 브랜치에서 진행한다. 스폰 지시에 산출물 경로와 "Write로 반드시 저장"을 명시한다. security-reviewer에는 Bash가 없으므로 git 명령을 시키지 말고 검토 대상 파일 목록을 지시문에 직접 넣는다. T07·T08·T09 지시문에는 이번 사이클 `implementation-*.md` 경로를 넣고, 작업 전에 "리뷰 확인 필요"·"확인하지 못한 것" 절을 먼저 읽게 한다. 구현 기록이 없으면 리뷰를 시작하지 않고 해당 구현자에게 작성을 먼저 지시한다.
    - **T07 전송 승인:** CodeRabbit 교차검토에 필요한 이번 사이클의 검토 대상 변경 전송은 사용자 상시 승인 범위다. 목적·기준 브랜치·대상 범위를 보고한 뒤 별도 승인 질문 없이 실행한다. 비밀값은 제외하고 다른 서비스·단계로 승인을 확대하지 않는다.
-9-0. **산출물 파일 확인.** T07/T08/T09 완료 알림을 받으면 해당 산출물 파일이 있는지부터 확인한다. 없으면 반환된 본문을 그 경로에 그대로 저장한 뒤 다음 단계로 진행한다.
-9-1. **orchestrator 리뷰 재검토 게이트.** T07/T08이 각각 `code-review-N.md`, `security-review-N.md`를 저장하면, orchestrator는 reviewer의 pass/rework 최종 판정 문구만 보고 넘어가지 않는다. 두 파일에 나열된 **모든 finding을 심각도와 무관하게**(Critical/High뿐 아니라 Medium/Low까지) 직접 읽고 아래 기준으로 재판단한다.
+10. **산출물 파일 확인.** T07/T08/T09 완료 알림을 받으면 해당 산출물 파일이 있는지부터 확인한다. 없으면 반환된 본문을 그 경로에 그대로 저장한 뒤 다음 단계로 진행한다.
+11. **orchestrator 리뷰 재검토 게이트.** T07/T08이 각각 `code-review-N.md`, `security-review-N.md`를 저장하면, orchestrator는 reviewer의 pass/rework 최종 판정 문구만 보고 넘어가지 않는다. 두 파일에 나열된 **모든 finding을 심각도와 무관하게**(Critical/High뿐 아니라 Medium/Low까지) 직접 읽고 아래 기준으로 재판단한다.
    - **타당성**: 실제 코드를 열어 finding이 사실인지 확인한다(리뷰어의 서술만으로 판단하지 않는다 - CodeRabbit 교차검토 절차와 동일한 원칙).
    - **영향도**: 요구사항(`requirements.md`)이 명시한 수용 기준·핵심 목적에 직접 영향을 주는가, 아니면 스타일/사소한 개선인가.
 
-   **1차 리뷰**(`code-review-1.md`, `security-review-1.md`)에서 타당하다고 판단한 finding은 심각도(Medium/Low 포함)와 무관하게 **즉시 이번 사이클 안에서 재작업 대상**으로 삼는다 - "권고로 남기고 다음 사이클에 검토"로 미루지 않는다. 해당 개발자(frontend-developer/backend-developer)에게 수정 지시 후 T07/T08을 재실행한다(worktree 격리는 아래 11번과 동일하게 적용).
+   **1차 리뷰**(`code-review-1.md`, `security-review-1.md`)에서 타당하다고 판단한 finding은 심각도(Medium/Low 포함)와 무관하게 **즉시 이번 사이클 안에서 재작업 대상**으로 삼는다 - "권고로 남기고 다음 사이클에 검토"로 미루지 않는다. 해당 개발자(frontend-developer/backend-developer)에게 수정 지시 후 T07/T08을 재실행한다(worktree 격리는 아래 재작업 재리뷰 단계와 동일하게 적용).
 
    **2차 이후 재리뷰**(`N >= 2`)에서는 타당한 finding 중 Medium 이상만 자동 재작업 대상이다. Low 이하는 재작업하지 않고 모아서 `AskUserQuestion`으로 "이번 사이클에 포함 / 백로그" 결정을 받는다.
 
    **사이클 diff 밖 기존 코드의 finding**(이번 사이클 커밋이 만들거나 고치지 않은 코드에서 나온 지적)은 심각도와 무관하게 자동 재작업 대상이 아니다. 타당성 판정 결과와 함께 사용자에게 "이번 사이클에 포함 / 백로그" 결정을 받는다. Critical/High면 결정을 받기 전까지 다음 단계로 진행하지 않는다.
    타당하지 않다고 판단한 finding은 기각 사유를 `code-review-N.md`/`security-review-N.md`에 직접 덧붙이거나 orchestrator가 별도로 `artifacts/task-team/triage-N.md`에 남긴다(CodeRabbit 기각 절차와 동일한 형식: finding 요약 + 기각 사유).
 
-### 9-1 게이트 재작업 수행자 예외
+### 리뷰 재검토 게이트 재작업 수행자 예외
 
 타당하다고 판정한 finding은 원칙적으로 해당 개발자(frontend-developer/backend-developer)에게 재작업을 지시한다. 다만 아래 조건을 **모두** 만족하면 orchestrator가 별도 subagent 위임 없이 직접 수정할 수 있다:
 
 - 사용자가 명시적으로 승인했거나 지시한 경우
 - 수정 범위가 단순하고 복잡한 도메인 판단이 필요 없는 경우(예: 조건문 수정, 예외 처리 추가, 주석/문서 갱신)
-- 단독 편집이라 다른 세션·subagent와의 동시 편집 충돌 위험이 없는 경우(현재 worktree에 다른 active subagent가 없음 - `docs/agent-rules/git-safety.md` 원칙과 동일선상). 확인 방법: `git status`에 자신이 만들지 않은 미커밋 변경(수정·삭제·신규)이 없고, 작업자 목록에 같은 저장소를 쓰는 다른 세션이 없을 것. 둘 중 하나라도 해당하면 7번의 런타임별 워크트리 절차로 위임한다(사용자가 직접 진행을 지시한 경우 제외).
+- 단독 편집이라 다른 세션·subagent와의 동시 편집 충돌 위험이 없는 경우(현재 worktree에 다른 active subagent가 없음 - `docs/agent-rules/git-safety.md` 원칙과 동일선상). 확인 방법: `git status`에 자신이 만들지 않은 미커밋 변경(수정·삭제·신규)이 없고, 작업자 목록에 같은 저장소를 쓰는 다른 세션이 없을 것. 둘 중 하나라도 해당하면 T05·T06 병렬 구간의 런타임별 워크트리 절차로 위임한다(사용자가 직접 진행을 지시한 경우 제외).
 
-이 경우에도 수정 후 재검증(`docs/agent-rules/project.md`의 검증 명령)은 위임 여부와 무관하게 그대로 수행하고, T07/T08 재리뷰는 11번 기준(Low 이하만 수정했으면 생략)을 따른다.
-10. Phase 전환마다 `TaskGet`으로 완료 상태를 확인하고 지연이 있으면 `SendMessage`로 원인을 파악한다.
-11. 9-1 게이트에서 재작업이 결정된 finding은 해당 개발자에게 수정 지시 후 관련 리뷰(T07/T08)를 재실행한다. 재리뷰 지시문의 검토 범위는 (a) 이전 finding의 해결 여부와 (b) 이번 재작업 diff가 새로 만든 코드로 한정하고, 재작업 diff 주변의 기존 코드를 새로 훑게 하지 않는다. 재작업이 끝나 더 고칠 Medium 이상이 없으면, T09로 넘어가기 전에 사이클 전체 diff(사이클 시작 커밋부터 현재까지)를 대상으로 T07/T08 최종 리뷰를 1회 실행한다. 최종 리뷰 파일도 `code-review-{n}.md`/`security-review-{n}.md` 번호 규칙을 따르고, 지시문에 "사이클 전체 최종 리뷰"임을 명시한다. 최종 리뷰의 finding도 9-1의 2차 이후 기준을 따른다. 재작업도 병렬이거나 다른 세션이 같은 브랜치를 공유 편집 중이라는 신호(`git worktree list`의 살아 있는 worktree, `git status`의 남의 미커밋 변경)가 보이면 7번의 런타임별 워크트리 절차로 위임하고 orchestrator가 통합한다. 단독·소범위 수정이고 동시 편집 위험이 없으면 9-1 게이트 예외 규정에 따라 orchestrator가 메인 체크아웃에서 직접 수정할 수 있다.
+이 경우에도 수정 후 재검증(`docs/agent-rules/project.md`의 검증 명령)은 위임 여부와 무관하게 그대로 수행하고, T07/T08 재리뷰는 재작업 재리뷰 단계 기준(Low 이하만 수정했으면 생략)을 따른다.
+12. Phase 전환마다 `TaskGet`으로 완료 상태를 확인하고 지연이 있으면 `SendMessage`로 원인을 파악한다.
+13. **재작업 재리뷰.** 리뷰 재검토 게이트에서 재작업이 결정된 finding은 해당 개발자에게 수정 지시 후 관련 리뷰(T07/T08)를 재실행한다. 재리뷰 지시문의 검토 범위는 (a) 이전 finding의 해결 여부와 (b) 이번 재작업 diff가 새로 만든 코드로 한정하고, 재작업 diff 주변의 기존 코드를 새로 훑게 하지 않는다. 재작업이 끝나 더 고칠 Medium 이상이 없으면, T09로 넘어가기 전에 사이클 전체 diff(사이클 시작 커밋부터 현재까지)를 대상으로 T07/T08 최종 리뷰를 1회 실행한다. 최종 리뷰 파일도 `code-review-{n}.md`/`security-review-{n}.md` 번호 규칙을 따르고, 지시문에 "사이클 전체 최종 리뷰"임을 명시한다. 최종 리뷰의 finding도 리뷰 재검토 게이트의 2차 이후 기준을 따른다. 재작업도 병렬이거나 다른 세션이 같은 브랜치를 공유 편집 중이라는 신호(`git worktree list`의 살아 있는 worktree, `git status`의 남의 미커밋 변경)가 보이면 T05·T06 병렬 구간의 런타임별 워크트리 절차로 위임하고 orchestrator가 통합한다. 단독·소범위 수정이고 동시 편집 위험이 없으면 리뷰 재검토 게이트 예외 규정에 따라 orchestrator가 메인 체크아웃에서 직접 수정할 수 있다.
 
-   **Low 이하만 수정한 재작업은 재리뷰를 생략한다.** 이번 재작업에서 고친 finding이 모두 Low 이하(9-1에서 사용자가 이번 사이클 포함으로 결정한 Low 포함)면 그 재작업에 대한 T07/T08 재리뷰를 실행하지 않는다. 재검증(`docs/agent-rules/project.md`의 검증 명령)은 그대로 수행하고, `triage-N.md`에 재리뷰 생략과 그 근거(고친 finding 목록과 심각도)를 남긴다. Medium 이상이 하나라도 섞여 있으면 생략하지 않는다. 사이클 전체 최종 리뷰 뒤 Low 이하만 고쳤으면 최종 리뷰를 다시 실행하지 않고 T09로 넘어간다.
-12. security-reviewer 자체 차단 기준(Critical/High 미수정 시 배포 비승인)과 9-1 게이트의 재작업 판단은 별개다 - reviewer는 배포 승인/비승인만 판단하고, orchestrator는 "당장 고칠지 백로그로 미룰지"를 9-1 게이트로 최종 결정한다. Critical/High가 남아있으면 재작업 없이 다음 단계로 진행하지 않는다.
-13. T09 완료 후 `artifacts/task-team/summary.md`에 최종 상태를 정리한다.
-14. 실행 완료 후 `artifacts/task-team/improvement-log.md`를 갱신하고 `TeamDelete`로 팀을 정리한다.
-15. **사용자가 feature 브랜치를 `main`에 병합하라고 지시하면**, 병합 후 타입 검사·전체 테스트 재검증까지 마친 뒤, 병합에 사용된 로컬 feature 브랜치와 남아있는 관련 worktree를 다시 묻지 않고 orchestrator가 정리한다(`git branch -d`, 필요 시 `git worktree remove`). **병합 완료가 검증된 브랜치만** 삭제한다 - 병합 전이거나 충돌·재검증 실패가 있었던 브랜치는 제외한다. 이는 "파괴적 명령은 사용자 승인 필요" 원칙의 명시적 예외다(검증된 로컬 브랜치 삭제는 `git reflog`로 복구 가능, 사용자가 병합을 지시한 시점에 후속 정리까지 위임된 것으로 본다). `origin`에 푸시된 원격 브랜치나 미병합 브랜치는 이 예외에 해당하지 않는다.
+   **Low 이하만 수정한 재작업은 재리뷰를 생략한다.** 이번 재작업에서 고친 finding이 모두 Low 이하(리뷰 재검토 게이트에서 사용자가 이번 사이클 포함으로 결정한 Low 포함)면 그 재작업에 대한 T07/T08 재리뷰를 실행하지 않는다. 재검증(`docs/agent-rules/project.md`의 검증 명령)은 그대로 수행하고, `triage-N.md`에 재리뷰 생략과 그 근거(고친 finding 목록과 심각도)를 남긴다. Medium 이상이 하나라도 섞여 있으면 생략하지 않는다. 사이클 전체 최종 리뷰 뒤 Low 이하만 고쳤으면 최종 리뷰를 다시 실행하지 않고 T09로 넘어간다.
+14. security-reviewer 자체 차단 기준(Critical/High 미수정 시 배포 비승인)과 리뷰 재검토 게이트의 재작업 판단은 별개다 - reviewer는 배포 승인/비승인만 판단하고, orchestrator는 "당장 고칠지 백로그로 미룰지"를 리뷰 재검토 게이트로 최종 결정한다. Critical/High가 남아있으면 재작업 없이 다음 단계로 진행하지 않는다.
+15. T09 완료 후 `artifacts/task-team/summary.md`에 최종 상태를 정리한다.
+16. **팀 정리.** 실행 완료 후 `artifacts/task-team/improvement-log.md`를 갱신하고 `TeamDelete`로 팀을 정리한다.
+17. **사용자가 feature 브랜치를 `main`에 병합하라고 지시하면**, 병합 후 타입 검사·전체 테스트 재검증까지 마친 뒤, 병합에 사용된 로컬 feature 브랜치와 남아있는 관련 worktree를 다시 묻지 않고 orchestrator가 정리한다(`git branch -d`, 필요 시 `git worktree remove`). **병합 완료가 검증된 브랜치만** 삭제한다 - 병합 전이거나 충돌·재검증 실패가 있었던 브랜치는 제외한다. 이는 "파괴적 명령은 사용자 승인 필요" 원칙의 명시적 예외다(검증된 로컬 브랜치 삭제는 `git reflog`로 복구 가능, 사용자가 병합을 지시한 시점에 후속 정리까지 위임된 것으로 본다). `origin`에 푸시된 원격 브랜치나 미병합 브랜치는 이 예외에 해당하지 않는다.
 
 ## 데이터 전달
 
 - Task 진행 상태: `TaskCreate`, `TaskUpdate`, `TaskGet`
+- 확인된 사실 전달: orchestrator가 이 세션에서 이미 확인한 사실 중 해당 Task가 다루는 것(테스트 단언 값, 현재 실패 상태, 측정 결과 등)은 출처(파일:행, 커밋)와 함께 지시문에 적는다. git 무시 대상 자료는 격리 worktree에 없으므로 메인 체크아웃 절대경로와 읽기 전용 허용을 함께 적는다. `require-abs-path-for-ignored.sh`가 무시 대상 파일을 상대 경로로만 적은 위임을 차단한다.
+- 산출물 미확인 항목 대조: T02~T09 산출물을 받으면 다음 단계로 넘기기 전에(T02 완료 후 사용자 확인 게이트 포함) "미확인"·"직접 확인하지 않음"·"확인하지 못한 것" 항목을 읽는다. 작업 위치에서 열 수 있는 원본(파일·커밋)이 있는 항목은 orchestrator가 원본을 열어 대조하고, 열 수 있었는데 미확인으로 남긴 항목은 해당 담당에게 원본 확인과 산출물 갱신을 지시한다. 다른 산출물에 인용된 값만 보고 사실로 넘기지 않는다.
 - 실시간 발견 공유: `SendMessage`
 - 다음 단계가 읽어야 할 산출물: `artifacts/task-team/` 파일
 
@@ -141,7 +143,7 @@ Hybrid. 요구사항·설계·API 명세·리뷰·QA는 Agent Team으로 진행 
 
 - **블로킹 질문은 AskUserQuestion으로**: 진행 여부가 실제로 사용자의 결정에 막힌 경우(승인 게이트 포함), 일반 텍스트로 질문을 남기고 다음 응답을 기다리지 않는다. AskUserQuestion 도구로 명시적으로 묻는다.
 - 팀원 1명 실패 시: `TaskGet`으로 상태 확인 → `SendMessage`로 원인 파악 → 1회 재시도 또는 재할당.
-- 코드/보안 리뷰 재작업 판정 시(reviewer 자체 판정이든 9-1 게이트에서 orchestrator가 재작업 대상으로 정한 finding이든): 수정 후 해당 리뷰 Task만 11번의 재리뷰 범위로 재실행. Low 이하만 고쳤으면 11번에 따라 재리뷰를 생략하고 재검증만 수행.
+- 코드/보안 리뷰 재작업 판정 시(reviewer 자체 판정이든 리뷰 재검토 게이트에서 orchestrator가 재작업 대상으로 정한 finding이든): 수정 후 해당 리뷰 Task만 재작업 재리뷰 단계의 재리뷰 범위로 재실행. Low 이하만 고쳤으면 재작업 재리뷰 단계에 따라 재리뷰를 생략하고 재검증만 수행.
 - 과반 작업 실패 시: 현재 상태와 선택지를 사용자에게 보고 후 확인.
 - 입력 부족 시: 추측하지 않고 필요한 정보를 사용자에게 질문한다.
 - **T05/T06 worktree 병합 충돌 시**: orchestrator가 임의로 어느 한쪽을 선택하지 않고 충돌 파일과 각 변경 내용을 사람에게 보고한 뒤 지시를 받는다.
