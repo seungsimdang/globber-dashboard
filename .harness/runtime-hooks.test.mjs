@@ -2299,8 +2299,10 @@ for (const tool of ['.claude', '.codex']) {
 		assert.equal(decide('D16 답변 기록해', stop, unanswered, []).called, false);
 
 		// 답변 요구 지시도 판정기에 넘김
-		assert.equal(decide('확인하고 다시 답변해', stop, unanswered).result, 'block');
-		assert.equal(decide('설명해', stop, unanswered).result, 'block');
+		assert.equal(decide('확인하고 다시 답변해', stop, `echo '{"unanswered": "확인하고 다시 답변해"}'`).result, 'block');
+		assert.equal(decide('설명해', stop, `echo '{"unanswered": "설명해"}'`).result, 'block');
+		assert.equal(decide('승인해도 될까요?', stop, `echo '{"unanswered": "제가 한 질문인가요?"}'`).result, 'allow');
+		assert.equal(decide('승인', stop, unanswered, undefined, undefined, [{ type: 'attachment', attachment: { type: 'queued_command', prompt: '<hook_prompt>제가 한 질문인가요?</hook_prompt>' } }]).called, false);
 		// 작업 뒤 결과 보고를 요구하는 지시는 판정기를 부르지 않음
 		assert.equal(
 			decide('메모리 업데이트하고 훅으로 강제할 수 있는지 검토 후 보고해', stop, unanswered).called,
@@ -3281,7 +3283,7 @@ for (const tool of ['.claude', '.codex'])
 			const captured = join(tmp, 'prompt.txt');
 			const bin = join(tmp, 'judge.sh');
 
-			writeFileSync(bin, `#!/bin/sh\ncat >"${captured}"\necho '{"unanswered": "질문"}'\n`);
+			writeFileSync(bin, `#!/bin/sh\ncat >"${captured}"\necho '{"unanswered": "왜 순서를 바꿈?"}'\n`);
 			chmodSync(bin, 0o755);
 
 			const write = entries =>
