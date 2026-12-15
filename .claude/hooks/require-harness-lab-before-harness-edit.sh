@@ -36,9 +36,11 @@ except OSError:
 
 include = [r for r in rules if not r.startswith("!")]
 exclude = [r[1:] for r in rules if r.startswith("!")]
+args = data.get("tool_input") or {}
+cwd = root
 
 def relative(path):
-    path = os.path.relpath(os.path.join(root, path), root) if not os.path.isabs(path) else os.path.relpath(path, root)
+    path = os.path.relpath(os.path.join(cwd, path), root) if not os.path.isabs(path) else os.path.relpath(path, root)
     # worktree 안 파일은 저장소 기준 경로로 판정
     parts = path.split(os.sep)
     if parts[:2] == [".claude", "worktrees"] and len(parts) > 3:
@@ -52,7 +54,6 @@ def harness(path):
     return any(hits(r, path) for r in include) and not any(hits(r, path) for r in exclude)
 
 tool = data.get("tool_name")
-args = data.get("tool_input") or {}
 
 if tool == "apply_patch":
     targets = [relative(path) for path in re.findall(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$", str(args.get("command") or ""), re.M)]
@@ -69,6 +70,8 @@ elif tool == "Bash":
         sys.path.insert(0, os.path.join(root, ".harness"))
         from bash_write_targets import bash_targets, fallback_paths
         found = bash_targets(command)
+        if found is not None and args.get("workdir") and not re.search(r"\b(?:cd|pushd|popd)\b", command):
+            cwd = os.path.abspath(os.path.join(data.get("cwd") or root, args["workdir"]))
         if found is None:
             found = fallback_paths(command)
     except Exception:

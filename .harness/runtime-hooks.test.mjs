@@ -2879,6 +2879,13 @@ else:
 	assert.equal(run('sh .claude/hooks/new.sh > out.log'), 0);
 	assert.equal(run('node .codex/run.mjs > .claude/hooks/new.sh'), 2);
 	assert.equal(run('cp new.sh .claude/hooks/new.sh'), 2);
+	const workdirCall = (command, workdir) =>
+		call([], { ...bash, tool_input: { command, workdir } }).status;
+
+	assert.equal(workdirCall('cp new.sh .claude/hooks/new.sh', join(project, 'other')), 0);
+	assert.equal(workdirCall('cp new.sh .claude/hooks/new.sh', project), 2);
+	assert.equal(workdirCall(`cd ${project} && cp new.sh .claude/hooks/new.sh`, join(project, 'other')), 2);
+	assert.equal(run('cp new.sh .claude/hooks/new.sh'), 2);
 	// 따옴표 안 >는 리다이렉트가 아님, -c 뒤 셸 코드와 따옴표로 감싼 대상의 리다이렉트는 판정
 	assert.equal(run('grep -n ">>" .claude/hooks/new.sh'), 0);
 	assert.equal(run('echo x > ".claude/hooks/new.sh"'), 2);

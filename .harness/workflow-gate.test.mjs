@@ -81,6 +81,56 @@ test('호출 식별자와 동일 파일 상태가 일치한 구조화 종료만 
   assert.ok(!blocked(tool('collaborationspawn_agent')));
 }));
 
+test('장시간 검사는 같은 세션의 실제 성공 종료와 동일한 파일 상태일 때만 인증', () => fixture(({ call, tool, root }) => {
+  const start = (id, session) => {
+    const input = { tool_name: 'Bash', tool_input: { command: 'node --test .harness/fixture.test.mjs' }, tool_use_id: id };
+    call('PreToolUse', input);
+    call('PostToolUse', { ...input, tool_response: { session_id: session } });
+  };
+  const poll = (session, response) => call('PostToolUse', { tool_name: 'write_stdin', tool_input: { session_id: session }, tool_use_id: `poll-${session}`, tool_response: response });
+  start('first', 101);
+  poll(102, { exit_code: 0 });
+  poll(101, { session_id: 101, exit_code: 0 });
+  assert.ok(blocked(tool('collaborationspawn_agent')));
+  poll(101, { exit_code: 0 });
+  assert.ok(!blocked(tool('collaborationspawn_agent')));
+  start('failed', 103);
+  poll(103, { exit_code: 1 });
+  poll(103, { exit_code: 0 });
+  assert.ok(blocked(tool('collaborationspawn_agent')));
+  start('changed', 104);
+  writeFileSync(join(root, '.codex/example.py'), '# 실행 중 변경\n');
+  poll(104, { exit_code: 0 });
+  assert.ok(blocked(tool('collaborationspawn_agent')));
+}));
+
+test('이전 장시간 검사의 늦은 성공은 최신 실패를 덮지 않음', () => fixture(({ call, tool }) => {
+  const input = { tool_name: 'Bash', tool_input: { command: 'node --test .harness/fixture.test.mjs' }, tool_use_id: 'old-async' };
+  call('PreToolUse', input);
+  call('PostToolUse', { ...input, tool_response: { session_id: 201 } });
+  const latest = { ...input, tool_use_id: 'new-async' };
+  call('PreToolUse', latest);
+  call('PostToolUse', { ...latest, tool_response: { exit_code: 1 } });
+  call('PostToolUse', { tool_name: 'write_stdin', tool_input: { session_id: 201 }, tool_use_id: 'poll-old', tool_response: { exit_code: 0 } });
+  assert.ok(blocked(tool('collaborationspawn_agent')));
+}));
+
+test('다른 저장소에서 시작한 장시간 검사는 해당 저장소에만 기록', () => fixture(({ call, tool, git, temp }) => {
+  const other = join(temp, 'other');
+  git(['init', '-b', 'develop', other]);
+  git(['-C', other, '-c', 'core.hooksPath=/dev/null', 'commit', '--no-gpg-sign', '--allow-empty', '-qm', 'fixture']);
+  mkdirSync(join(other, '.harness'));
+  mkdirSync(join(other, '.codex'));
+  writeFileSync(join(other, '.harness/fixture.test.mjs'), "import test from 'node:test'; test('검증 입력', () => {});\n");
+  writeFileSync(join(other, '.codex/example.py'), '# 변경\n');
+  const input = { tool_name: 'exec_command', tool_input: { cmd: 'node --test .harness/fixture.test.mjs', workdir: other }, tool_use_id: 'other-check' };
+  call('PreToolUse', input);
+  call('PostToolUse', { ...input, tool_response: { session_id: 301 } });
+  call('PostToolUse', { tool_name: 'write_stdin', tool_input: { session_id: 301 }, tool_use_id: 'other-poll', tool_response: { exit_code: 0 } });
+  assert.ok(!blocked(tool('Bash', { command: `git -C "${other}" commit -m message` })));
+  assert.ok(blocked(tool('collaborationspawn_agent')));
+}));
+
 test('동일 입력이라도 재검증 시작·실패 뒤 이전 통과를 재사용하지 않음', () => fixture(({ call, tool, verify }) => {
   assert.equal(verify().status, 0);
   const input = { tool_name: 'Bash', tool_input: { command: 'node --test .harness/fixture.test.mjs' }, tool_use_id: 'rerun' };
