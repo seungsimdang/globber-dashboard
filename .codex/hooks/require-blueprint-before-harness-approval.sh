@@ -1,8 +1,8 @@
 #!/bin/sh
 # PreToolUse(AskUserQuestion, Codex request_user_input_async, Antigravity ask_question) 훅(차단): harness-lab 흐름에서 사용자가 볼 수 있는 청사진 없이 적용·승인을 묻는 질문 창을 막음
 # 대상: 최근 사용자 메시지 3개 안에 harness-lab 호출(Codex·Antigravity는 SKILL.md 읽기 또는 호출 키워드)이 있고 질문·선택지 문구에 승인·적용·청사진이 들어 있는 질문
-# 화면에 보인 글: Codex에서는 실제 표시된 commentary 또는 final 청사진을 검사한다.
-# Claude·Antigravity의 메시지 묶음과 화면 표시 규칙은 아래 런타임 분기에서 따로 검사한다.
+# 화면에 보인 글: Codex에서는 실제 표시된 commentary 또는 final 청사진을 검사
+# Claude·Antigravity의 메시지 묶음과 화면 표시 규칙은 아래 런타임 분기에서 따로 검사
 # 통과: 화면에 보인 글에 내용이 있는 `<harness-plan>` 블록이 있거나, 해시가 맞는 계획 파일 참조 `<harness-plan-file>`의 변경 파일 경로가 모두 적혀 있음
 # 계획 파일은 편집 승인용 JSON이라 참조만으로는 청사진을 보인 것으로 치지 않음
 # subagent 호출과 transcript를 읽지 못한 경우는 차단하지 않음

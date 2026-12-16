@@ -207,6 +207,47 @@ def redact(text):
     return re.sub(r'\b[A-Za-z0-9_=-]{48,}\b', '[OPAQUE]', text)
 
 
+def recent_question_replies(transcript_path):
+    if not transcript_path:
+        return []
+    users = []
+    try:
+        with open(transcript_path, encoding='utf-8') as transcript:
+            for line in transcript:
+                try:
+                    payload = json.loads(line).get('payload') or {}
+                except (AttributeError, ValueError):
+                    continue
+                if not isinstance(payload, dict) or payload.get('type') != 'message' or payload.get('role') != 'user':
+                    continue
+                content = payload.get('content') or []
+                text = content if isinstance(content, str) else '\n'.join(
+                    item.get('text', '') for item in content
+                    if isinstance(item, dict) and item.get('type') in ('input_text', 'text')
+                )
+                if not text.strip() or text.lstrip().startswith(('<hook_prompt', '<agent-message')):
+                    continue
+                users.append(text)
+                users = users[-12:]
+    except OSError:
+        return []
+    replies = []
+    for text in users:
+        match = re.fullmatch(r'\s*<send_user_message_question_reply>\s*(.*?)\s*</send_user_message_question_reply>\s*', text, re.S)
+        if not match:
+            continue
+        try:
+            items = json.loads(match[1])
+        except ValueError:
+            continue
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if isinstance(item, dict) and isinstance(item.get('question'), str) and isinstance(item.get('answer'), str):
+                replies.append({'question': redact(item['question'])[:1000], 'answer': redact(item['answer'])[:1000]})
+    return replies[-12:]
+
+
 def recent_tool_evidence(transcript_path):
     if not transcript_path:
         return []
@@ -359,6 +400,7 @@ Stop에서는 미완료 요청 항목과 현재 권한으로 실행 가능한 �
 독립적으로 가능한 후속 검증을 대조하고, 서로 다른 저장소의 완료 근거를 구분한다.
 오래된 계획, 빠진 로그, 빈 검사 목록만으로 미완료나 검증 미실행을 확정하지 않는다.
 자동 훅 메시지와 작업자 보고를 승인으로 취급하지 않는다.
+approval_question_replies의 question은 질문 도구의 문맥이고 answer만 사용자가 고른 답이다. 최신 지시와 순서를 함께 판단한다.
 검증 통과 여부는 verification.missing과 현재 snapshot에 일치하는 checks의 exit_code로 판단한다.
 승인된 복합 작업의 일부 단계를 순차 실행할 수 있으며, 개별 명령에 모든 후속 단계를 요구하지 않는다.
 커밋 전 검증은 현재 스테이징과 일치하는 검사 근거로 판정하며 아직 생성되지 않은 verification.committed를 요구하지 않는다.
@@ -589,6 +631,8 @@ def hook(data):
             if len(pending) > 64:
                 pending.pop(next(iter(pending)))
         evidence = {'checks': state['checks']}
+        if state['prompts'] and (action.get('transition') or event == 'Stop'):
+            evidence['approval_question_replies'] = recent_question_replies(data.get('transcript_path'))
         if state['prompts'] and not action['verify'] and (action['transition'] or event == 'Stop'):
             snapshot, required = workspace(root)
             evidence.update(snapshot=snapshot, missing=missing_checks(state, snapshot, required))
