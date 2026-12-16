@@ -3880,7 +3880,13 @@ test('Codex request_user_input_async는 질문 응답 훅을 거치지 않고 �
 		assert.equal(blueprintCheck([...start, codexUser('진행')]).status, 2);
 		assert.equal(blueprintCheck(start, blueprint + '\n적용할까요?').status, 2);
 		assert.equal(blueprintCheck(start, '어느 저장소를 확인할까요?', ['Amore', 'waveness']).status, 0);
-		assert.equal(blueprintCheck([...start, codexAssistant(blueprint)]).status, 2);
+		assert.equal(blueprintCheck([...start, codexAssistant(blueprint)]).status, 0);
+		const visibleCommentary = value => ({ ...codexAssistant(value), payload: { ...codexAssistant(value).payload, phase: 'commentary' } });
+		const boldBlueprint = blueprint.replace(/^### ([^\n]+)$/gm, '**$1**').replace(/\| ([^|]+) \| 기존 훅의 역할 확인 \|/g, '- $1: 기존 훅의 역할 확인');
+		assert.equal(blueprintCheck([...start, visibleCommentary(boldBlueprint)]).status, 0);
+		assert.equal(blueprintCheck([...start, visibleCommentary(boldBlueprint.replace('**실행 모드**\n기존 Codex 훅을 수정하고 시험합니다.\n', ''))]).status, 2);
+		const inlineCases = boldBlueprint.replace('- 정상: 완성된 청사진 뒤 승인\n- 애매함: 일반 질문\n- 실패 위험: 청사진 누락', '정상: 완료. 애매함: 일반 질문. 실패 위험: 누락.');
+		assert.equal(blueprintCheck([...start, visibleCommentary(inlineCases)]).status, 0);
 		const noTitle = blueprint.replace('## 수정 청사진\n', '');
 		assert.equal(blueprintCheck([...start, codexAssistant(noTitle), codexUser('검토함')]).status, 0);
 		const noTitleMissingElements = noTitle.replace(/### 하네스 7요소\n(?:\|[^\n]*\n){7}/, '');
