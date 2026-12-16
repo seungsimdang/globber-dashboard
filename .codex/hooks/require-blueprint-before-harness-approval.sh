@@ -157,7 +157,7 @@ elif is_codex:
         payload = entries[index].get("payload") or {}
         if payload.get("type") == "message" and payload.get("role") == "assistant" and payload.get("phase") == "final":
             text = payload_text(payload)
-            if re.search(r"(?m)^#{2,6}[ \t]+[^\n]*청사진", text):
+            if re.search(r"(?m)^#{2,6}[ \t]+(?:[^\n]*청사진[^\n]*|하네스 7요소|사람의 작업 절차|산출물 계약과 완료 기준|실행 모드|Agent 역할표와 선정 이유|Skill 목록|Orchestrator 흐름|테스트 프롬프트)[ \t]*$", text):
                 blueprint = text
     missing = codex_blueprint_gaps(blueprint)
     if missing:
