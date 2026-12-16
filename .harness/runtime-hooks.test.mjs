@@ -2754,7 +2754,7 @@ else:
 		writeFileSync(transcript, entries.map(value => JSON.stringify(value)).join('\n'));
 
 		return spawnSync('sh', [join(H, '.claude/hooks/require-harness-lab-before-harness-edit.sh')], {
-			input: JSON.stringify({ ...input, cwd: project, transcript_path: transcript }),
+			input: JSON.stringify({ ...input, cwd: input.cwd ?? project, transcript_path: transcript }),
 			encoding: 'utf8',
 			env: {
 				...env,
@@ -2901,6 +2901,8 @@ else:
 		call([], { ...bash, tool_input: { command, workdir } }).status;
 
 	assert.equal(workdirCall('cp new.sh .claude/hooks/new.sh', join(project, 'other')), 0);
+	assert.equal(call([], { ...bash, cwd: join(project, "other"), tool_input: { command: "cp new.sh .claude/hooks/new.sh" } }).status, 0);
+	assert.equal(call([], { ...bash, cwd: project, tool_input: { command: "cp new.sh .claude/hooks/new.sh" } }).status, 2);
 	assert.equal(workdirCall('cp new.sh .claude/hooks/new.sh', project), 2);
 	assert.equal(workdirCall(`cd ${project} && cp new.sh .claude/hooks/new.sh`, join(project, 'other')), 2);
 	assert.equal(run(`cd "${join(project, 'other')}" && cp new.sh .claude/hooks/new.sh`), 0);

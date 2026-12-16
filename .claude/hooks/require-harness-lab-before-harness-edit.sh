@@ -78,8 +78,8 @@ elif tool == "Bash":
                     directory = shlex.split(prefix.group(1))[0]
                     if os.path.isabs(directory) and not re.search(r"[$`*?\[\]]", directory):
                         cwd = os.path.realpath(directory)
-                elif args.get("workdir"):
-                    cwd = os.path.abspath(os.path.join(data.get("cwd") or root, args["workdir"]))
+                else:
+                    cwd = os.path.abspath(os.path.join(data.get("cwd") or root, args.get("workdir") or "."))
         if found is None:
             found = fallback_paths(command)
     except Exception:

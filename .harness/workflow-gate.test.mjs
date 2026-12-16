@@ -165,10 +165,14 @@ test('의미 판정은 전환·Stop에만 경량 모델(gpt-6-luna, medium)로 �
   assert.ok(!blocked(tool('Bash', { command: 'rg -n "git commit" .codex' }, {}, verdict)));
   assert.ok(!existsSync(argsLog));
   assert.equal(verify().status, 0);
-  assert.ok(blocked(tool('collaborationspawn_agent', {}, {}, verdict)));
+  const transcript = join(temp, 'approval-context.jsonl');
+  const reply = '<send_user_message_question_reply>[{\"question\":\"수정 후 커밋하고 동기화할까요?\",\"answer\":\"적용\"}]</send_user_message_question_reply>';
+  writeFileSync(transcript, JSON.stringify({ payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: reply }] } }) + '\n');
+  assert.ok(blocked(tool('collaborationspawn_agent', {}, { transcript_path: transcript }, verdict)));
   const invoked = readFileSync(argsLog, 'utf8');
   const request = JSON.parse(readFileSync(argsLog + '.request', 'utf8'));
   assert.equal('verify' in request.proposed_action, false);
+  assert.deepEqual(request.verification.approval_question_replies, [{ question: '수정 후 커밋하고 동기화할까요?', answer: '적용' }]);
   assert.match(request.policy, /커밋 전 검증은 현재 스테이징.*verification\.committed를 요구하지 않는다/);
   assert.deepEqual(request.verification.missing, []);
   assert.equal(request.verification.checks.harness.snapshot, request.verification.snapshot);
@@ -313,4 +317,20 @@ test('재리뷰 역할과 후속 진단 및 조기 종료 근거를 판정기에
     { call_id: 'read2', result: 'success' }
   ]);
   assert.ok(!JSON.stringify(input).includes('민감할 수 있는 본문'));
+}));
+
+test('질문 답변 근거는 최근 사용자 대화만 읽고 오래된 승인과 자동 훅 입력은 제외', () => fixture(({ temp }) => {
+  const transcript = join(temp, 'question-history.jsonl');
+  const user = text => ({ payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } });
+  const reply = '<send_user_message_question_reply>[{"question":"커밋할까요?","answer":"적용"}]</send_user_message_question_reply>';
+  const read = entries => {
+    writeFileSync(transcript, entries.map(entry => JSON.stringify(entry)).join('\n') + '\n');
+    const script = 'import importlib.util,json,sys; s=importlib.util.spec_from_file_location("workflow",sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); print(json.dumps(m.recent_question_replies(sys.argv[2]),ensure_ascii=False))';
+    const result = spawnSync('python3', ['-c', script, hook, transcript], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  assert.deepEqual(read([user(reply), user('<hook_prompt>승인</hook_prompt>')]), [{ question: '커밋할까요?', answer: '적용' }]);
+  assert.deepEqual(read([user(reply), ...Array.from({ length: 12 }, (_, i) => user(`다른 지시 ${i}`))]), []);
+  assert.deepEqual(read([user('<send_user_message_question_reply>잘못된 JSON</send_user_message_question_reply>')]), []);
 }));
