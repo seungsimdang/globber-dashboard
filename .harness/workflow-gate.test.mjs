@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 
 const project = resolve(import.meta.dirname, '..');
@@ -197,7 +198,8 @@ test('사용자 후속·질문 응답을 보존하고 자동 훅 프롬프트를
 }));
 
 function requireStateName(directory) {
-  return readdirSync(directory).find(name => name.endsWith('.json'));
+  const root = realpathSync(join(dirname(directory), 'project'));
+  return `${createHash('sha256').update(`${root}\0fixture`).digest('hex')}.json`;
 }
 
 test('실제 본문·불투명 토큰을 차단 메시지로 출력하지 않음', () => fixture(({ tool }) => {
