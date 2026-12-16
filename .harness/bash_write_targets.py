@@ -13,7 +13,7 @@ import shlex
 
 REDIRECT = re.compile(r"(^|[^0-9&>=\x2d])>>?\s*(?!&|/dev/null)[\w\"'./$~-]")
 REDIRECT_TARGET = re.compile(r"(?:^|[^0-9&>=\x2d])>>?\s*(?!&|/dev/null)[\"']?([\w./~$-]+)")
-WRITE_COMMAND = re.compile(r"\bsed\s+(-\w+\s+)*-i|\btee\b|(^|[\s(])(cp|mv|rm|mkdir|touch)\s|\bgit\s+(rm|mv)\b")
+WRITE_COMMAND = re.compile(r"\bsed\s+(-\w+\s+)*-i|\btee\b|(^|[\s(])(cp|mv|rm|mkdir|touch)\s|(^|[\s(])git\s+(rm|mv)\b")
 OPAQUE = re.compile(r"open\(|\.write|writeFileSync|\bgit\s+(apply|checkout|restore)\b|\b(?:sh|bash|zsh)\s+-\w*c\b|\beval\b|\bxargs\b|-exec\b|`")
 SCRIPT = re.compile(r"(?:^|(?<=[\s;&|(]))(?:node|sh|bash|zsh|python3?)\s+(?:-\S+\s+)*[\w./~-]+")
 CAT_SUBSTITUTION = re.compile(r"\$\(cat\s+<<-?\s*[\"']?(\w+)[\"']?\n.*?\n\s*\1\s*\n?\s*\)", re.S)

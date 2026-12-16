@@ -12,7 +12,7 @@ import json, os, re, shlex, sys
 
 BASH_WRITE = re.compile(
     r"\bsed\s+(-\w+\s+)*-i|\btee\b|(^|[\s;&|(])(cp|mv|rm|mkdir|touch)\s"
-    r"|open\([^)]*[\"\x27][wa]|\b(?:f|fh|fp|out|handle|file)\.(?:write|write_text|write_bytes)\s*\(|writeFileSync|\bgit\s+(apply|checkout|restore|rm|mv)\b"
+    r"|open\([^)]*[\"\x27][wa]|\b(?:f|fh|fp|out|handle|file)\.(?:write|write_text|write_bytes)\s*\(|writeFileSync|(^|[\s;&|(])git\s+(apply|checkout|restore|rm|mv)\b"
 )
 REDIRECT = re.compile(r"(^|[^0-9&>=\x2d])>>?\s*(?!&|/dev/null)[\w\"\x27./$~-]")
 

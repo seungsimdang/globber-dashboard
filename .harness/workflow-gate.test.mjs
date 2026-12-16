@@ -181,6 +181,38 @@ test('의미 판정은 전환·Stop에만 경량 모델(gpt-6-luna, medium)로 �
   assert.ok(blocked(call('Stop', { last_assistant_message: '작업 완료' }, verdict)));
 }));
 
+test('커밋 의미 판정에 실제 대상과 스테이징 검증 근거를 전달한다', () => fixture(({ call, tool, verify, git, temp, root }) => {
+  const requestFile = join(temp, 'commit-request.json');
+  writeFileSync(join(temp, 'bin/codex'), `#!/usr/bin/env python3\nimport pathlib, sys\npathlib.Path(${JSON.stringify(requestFile)}).write_text(sys.stdin.read())\npathlib.Path(sys.argv[sys.argv.index("-o")+1]).write_text('{"block":false,"reason":"허용"}')\n`);
+  chmodSync(join(temp, 'bin/codex'), 0o755);
+  git(['add', '.codex/example.py', '.harness/fixture.test.mjs']);
+  call('UserPromptSubmit', { prompt: '검증 후 커밋해.' });
+  assert.equal(verify().status, 0);
+  assert.ok(!blocked(tool('Bash', { command: 'git commit -m message' })));
+  const request = JSON.parse(readFileSync(requestFile, 'utf8'));
+  assert.equal(request.verification.pending_commits[0].repository, realpathSync(root));
+  assert.deepEqual(request.verification.pending_commits[0].staged_files, ['.codex/example.py', '.harness/fixture.test.mjs']);
+  assert.deepEqual(request.verification.pending_commits[0].missing, []);
+  assert.equal(request.verification.pending_commits[0].snapshot, request.verification.checks.harness.snapshot);
+}));
+
+test('긴 대화에서도 앞서 승인한 동기화 지시를 판정기에 전달한다', () => fixture(({ call, tool, verify, temp }) => {
+  const requestFile = join(temp, 'history-request.json');
+  writeFileSync(join(temp, 'bin/codex'), `#!/usr/bin/env python3\nimport pathlib, sys\npathlib.Path(${JSON.stringify(requestFile)}).write_text(sys.stdin.read())\npathlib.Path(sys.argv[sys.argv.index("-o")+1]).write_text('{"block":false,"reason":"허용"}')\n`);
+  chmodSync(join(temp, 'bin/codex'), 0o755);
+  const transcript = join(temp, 'long-conversation.jsonl');
+  const entry = text => JSON.stringify({ payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } });
+  writeFileSync(transcript, [entry('작업 완료 후 허브와 연결 저장소를 동기화해.'), ...Array.from({ length: 15 }, (_, i) => entry(`진행 상황 ${i}`)), entry('<hook_prompt>자동 메시지</hook_prompt>')].join('\n') + '\n');
+  call('UserPromptSubmit', { prompt: '이어서 진행해.' });
+  assert.equal(verify().status, 0);
+  assert.ok(!blocked(tool('Bash', { command: 'git push origin main' }, { transcript_path: transcript })));
+  const request = JSON.parse(readFileSync(requestFile, 'utf8'));
+  assert.ok(request.user_instructions.includes('작업 완료 후 허브와 연결 저장소를 동기화해.'));
+  assert.ok(!request.user_instructions.some(text => text.includes('자동 메시지')));
+  assert.match(request.policy, /원본 커밋의 push는 그 동기화의 선행 단계/);
+  assert.match(request.policy, /push를 금지하거나 다른 승인 조건을 명시했다면/);
+}));
+
 test('의미 판정 실패는 전환·Stop에서 미확인으로 표시하고 기계적 검증 게이트는 유지', () => fixture(({ call, tool, verify }) => {
   call('UserPromptSubmit', { prompt: '승인 범위대로 수정해.' });
   const stopResult = call('Stop', { last_assistant_message: '진행 보고' }, { WORKFLOW_TEST_VERDICT: '잘못된 판정 출력' });
