@@ -309,6 +309,8 @@ for (const tool of ['.claude', '.codex']) {
 		prompt('가능한 내용은 강제해');
 		assert.equal(edit('/repo/src/app/page.tsx'), false);
 		for (const execution of [
+			'해시 청사진대로 적용 후 커밋·푸시',
+			'청사진대로 적용 후 마무리',
 			'청사진대로 수정 후 amend하여 커밋/푸시해',
 			'청사진대로 수정하고 마무리',
 			'청사진대로 amend하여 마무리',
@@ -321,6 +323,8 @@ for (const tool of ['.claude', '.codex']) {
 		}
 
 		for (const report of [
+			'청사진을 검토해서 보고해',
+			'적용 후 영향이 어떤지 판단하여 보고해',
 			'청사진 보여줘',
 			'수정 후 영향이 어떤지 판단하여 보고해',
 			'커밋/푸시해도 되는지 판단하여 보고해',
@@ -3071,6 +3075,9 @@ for (const tool of ['.claude', '.codex'])
 			'<send_user_message_question_reply>[{"answer":"수정해", "question":"보고만 할까요?"}]</send_user_message_question_reply>'
 		);
 		assert.equal(edit().stdout.trim(), '');
+		submit('판단 후 보고만 해');
+		submit('<send_user_message_question_reply>[{"answer":"해시 청사진대로 적용 후 커밋·푸시", "question":"수정을 승인할까요?"}]</send_user_message_question_reply>');
+		assert.equal(edit().stdout.trim(), '');
 		if (tool === '.codex') {
 			submit('“청사진대로 적용 (권장)” 문구를 검토하고 보고만 해');
 			assert.equal(JSON.parse(edit().stdout).hookSpecificOutput.permissionDecision, 'ask');
@@ -3874,6 +3881,12 @@ test('Codex request_user_input_async는 질문 응답 훅을 거치지 않고 �
 		assert.equal(blueprintCheck(start, blueprint + '\n적용할까요?').status, 2);
 		assert.equal(blueprintCheck(start, '어느 저장소를 확인할까요?', ['Amore', 'waveness']).status, 0);
 		assert.equal(blueprintCheck([...start, codexAssistant(blueprint)]).status, 2);
+		const noTitle = blueprint.replace('## 수정 청사진\n', '');
+		assert.equal(blueprintCheck([...start, codexAssistant(noTitle), codexUser('검토함')]).status, 0);
+		const noTitleMissingElements = noTitle.replace(/### 하네스 7요소\n(?:\|[^\n]*\n){7}/, '');
+		assert.equal(blueprintCheck([...start, codexAssistant(blueprint), codexUser('확인'), codexAssistant(noTitleMissingElements), codexUser('검토함')]).status, 2);
+		const noTitleIncomplete = noTitle.replace('### 실행 모드\n기존 Codex 훅을 수정하고 시험합니다.\n', '');
+		assert.equal(blueprintCheck([...start, codexAssistant(blueprint), codexUser('확인'), codexAssistant(noTitleIncomplete), codexUser('검토함')]).status, 2);
 		const incomplete = blueprint.replace('### 실행 모드\n기존 Codex 훅을 수정하고 시험합니다.\n', '');
 		const denied = blueprintCheck([...start, codexAssistant(incomplete), codexUser('검토함')]);
 		assert.equal(denied.status, 2);
@@ -4123,4 +4136,3 @@ test('구현 작업자 승인 훅이 선언 누락·선언 초과·질문 창 �
 		rmSync(fixture, { recursive: true, force: true });
 	}
 });
-

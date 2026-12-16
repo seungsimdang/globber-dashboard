@@ -48,6 +48,19 @@ test('최신 검증 전 리뷰·다음 작업·커밋 전환을 막고 조회·�
   for (const command of ["rg -n -A 45 '리뷰|검증' src", 'git status --short', 'cat .codex/example.py', 'python3 -c pass']) assert.ok(!blocked(tool('Bash', { command })), command);
 }));
 
+test('프로젝트 설정의 타입 검사 명령을 실행하고 통과 근거를 기록', () => fixture(({ verify, root, temp, env }) => {
+  const command = ['pnpm', 'run', 'type-check'];
+  writeFileSync(join(root, '.harness/checks.json'), JSON.stringify({ typecheck: [command] }));
+  writeFileSync(join(temp, 'bin/pnpm'), '#!/bin/sh\nexit 0\n');
+  chmodSync(join(temp, 'bin/pnpm'), 0o755);
+  const result = verify({}, command);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /최신 변경 검증 기록: typecheck/);
+  const state = JSON.parse(readFileSync(join(env.CODEX_WORKFLOW_GATE_DIR, requireStateName(env.CODEX_WORKFLOW_GATE_DIR)), 'utf8'));
+  assert.equal(state.checks.typecheck.exit_code, 0);
+  assert.ok(state.checks.typecheck.snapshot);
+}));
+
 test('실제 검증 종료 뒤 전환을 허용하고 후속 수정은 기존 통과를 무효화', () => fixture(({ verify, tool, root }) => {
   const result = verify();
   assert.equal(result.status, 0, result.stderr);
