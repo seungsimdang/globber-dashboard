@@ -155,7 +155,7 @@ test('동일 입력이라도 재검증 시작·실패 뒤 이전 통과를 재�
 
 test('의미 판정은 전환·Stop에만 경량 모델(gpt-6-luna, medium)로 호출하고 일반 편집·진단은 생략', () => fixture(({ call, tool, verify, temp }) => {
   const argsLog = join(temp, 'judge-args.txt');
-  writeFileSync(join(temp, 'bin/codex'), `#!/usr/bin/env python3\nimport os, pathlib, sys\npathlib.Path(${JSON.stringify(argsLog)}).write_text(" ".join(sys.argv[1:]))\npathlib.Path(sys.argv[sys.argv.index("-o")+1]).write_text(os.environ.get("WORKFLOW_TEST_VERDICT", "{\\"block\\": false, \\"reason\\": \\"허용\\"}"))\n`);
+  writeFileSync(join(temp, 'bin/codex'), `#!/usr/bin/env python3\nimport os, pathlib, sys\npathlib.Path(${JSON.stringify(argsLog)}).write_text(" ".join(sys.argv[1:]))\npathlib.Path(${JSON.stringify(argsLog + ".request")}).write_text(sys.stdin.read())\npathlib.Path(sys.argv[sys.argv.index("-o")+1]).write_text(os.environ.get("WORKFLOW_TEST_VERDICT", "{\\"block\\": false, \\"reason\\": \\"허용\\"}"))\n`);
   chmodSync(join(temp, 'bin/codex'), 0o755);
   call('UserPromptSubmit', { prompt: '검증 후 판단해. 대상이나 순서를 임의 변경하지 마.' });
   const verdict = { WORKFLOW_TEST_VERDICT: JSON.stringify({ block: true, reason: '검증 전에 승인 범위를 변경하려 합니다.' }) };
@@ -166,6 +166,11 @@ test('의미 판정은 전환·Stop에만 경량 모델(gpt-6-luna, medium)로 �
   assert.equal(verify().status, 0);
   assert.ok(blocked(tool('collaborationspawn_agent', {}, {}, verdict)));
   const invoked = readFileSync(argsLog, 'utf8');
+  const request = JSON.parse(readFileSync(argsLog + '.request', 'utf8'));
+  assert.equal('verify' in request.proposed_action, false);
+  assert.match(request.policy, /커밋 전 검증은 현재 스테이징.*verification\.committed를 요구하지 않는다/);
+  assert.deepEqual(request.verification.missing, []);
+  assert.equal(request.verification.checks.harness.snapshot, request.verification.snapshot);
   assert.match(invoked, /-m gpt-6-luna/);
   assert.match(invoked, /model_reasoning_effort="medium"/);
   assert.ok(blocked(call('Stop', { last_assistant_message: '작업 완료' }, verdict)));
