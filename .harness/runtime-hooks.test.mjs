@@ -2773,7 +2773,7 @@ else:
 	const bashInput = command => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } });
 	const rootPrefixPlan = { ...plan, changes: [{ before_sha256: { [file]: 'absent' }, edit_sha256: hash(bashInput('touch .claude/hooks/new.sh')) }] };
 	assert.equal(call([blueprint(rootPrefixPlan), message('user', '승인')], bashInput(`cd "${project}" && touch .claude/hooks/new.sh`)).status, 0);
-	assert.equal(call([blueprint(rootPrefixPlan), message('user', '승인')], bashInput('cd /tmp && touch .claude/hooks/new.sh')).status, 2);
+	assert.equal(call([blueprint(rootPrefixPlan), message('user', '승인')], bashInput('cd /tmp && touch .claude/hooks/new.sh')).status, 0);
 	// 한 응답의 여러 계획 중 현재 저장소 계획을 선택하고 승인·파일 해시는 계속 확인
 	const otherPlan = { ...plan, root: join(project, 'other') };
 	const combined = (first, second) => message('assistant', `<harness-plan>${JSON.stringify(first)}</harness-plan><harness-plan>${JSON.stringify(second)}</harness-plan>`);
@@ -2914,7 +2914,12 @@ else:
 	// 인터프리터가 실행하는 하네스 스크립트 경로는 쓰기 대상이 아님, 같은 명령의 쓰기 대상이 하네스면 차단
 	const run = command => call([], { ...bash, tool_input: { command, description: '실행' } }).status;
 	assert.equal(run('grep -n "git mv" .claude/hooks/new.sh'), 0);
+	assert.equal(run('grep -n "git -C /tmp rm" .claude/hooks/new.sh'), 0);
+	assert.equal(run('printf "cd /tmp; x"'), 0);
 	assert.equal(run('git diff > out.patch && grep -n "git rm" .claude/hooks/new.sh'), 0);
+	assert.equal(run('sh -c "git checkout .claude/hooks/new.sh"'), 2);
+	assert.equal(run(`python3 -c 'import os; open(os.environ["TARGET"],"w").write("x")'`), 2);
+	assert.equal(run(`python3 -c 'print(1)'`), 0);
 	assert.equal(run('git mv .claude/hooks/a.sh .claude/hooks/new.sh'), 2);
 	assert.equal(run('echo ok && git rm .claude/hooks/new.sh'), 2);
 
@@ -2929,11 +2934,17 @@ else:
 	assert.equal(call([], { ...bash, cwd: join(project, "other"), tool_input: { command: "cp new.sh .claude/hooks/new.sh" } }).status, 0);
 	assert.equal(call([], { ...bash, cwd: project, tool_input: { command: "cp new.sh .claude/hooks/new.sh" } }).status, 2);
 	assert.equal(workdirCall('cp new.sh .claude/hooks/new.sh', project), 2);
+	const pythonWrite = `python3 -c 'from pathlib import Path; Path(".claude/hooks/new.sh").write_text("x")'`;
+	assert.equal(workdirCall(pythonWrite, join(project, 'other')), 0);
+	assert.equal(workdirCall(pythonWrite, project), 2);
+	assert.equal(workdirCall(`cd ${project} && touch .claude/hooks/new.sh`, join(project, 'other')), 2);
+	assert.equal(workdirCall('cd .. && touch .claude/hooks/new.sh', join(project, 'other')), 2);
 	assert.equal(workdirCall(`cd ${project} && cp new.sh .claude/hooks/new.sh`, join(project, 'other')), 2);
 	assert.equal(run(`cd "${join(project, 'other')}" && cp new.sh .claude/hooks/new.sh`), 0);
 	assert.equal(run(`cd "${project}" && cp new.sh .claude/hooks/new.sh`), 2);
 	assert.equal(run(`cd "${join(project, 'other')}" && cd "${project}" && cp new.sh .claude/hooks/new.sh`), 2);
 	assert.equal(run(`cd "${join(project, 'other')}" && git -C "${project}" rm .claude/hooks/new.sh`), 2);
+	assert.equal(run(`git -C "${project}" status --short`), 0);
 	assert.equal(run('cp new.sh .claude/hooks/new.sh'), 2);
 	// 따옴표 안 >는 리다이렉트가 아님, -c 뒤 셸 코드와 따옴표로 감싼 대상의 리다이렉트는 판정
 	assert.equal(run('grep -n ">>" .claude/hooks/new.sh'), 0);
@@ -3328,6 +3339,12 @@ for (const tool of ['.claude', '.codex']) {
 					content: [{ type: 'input_text', text: 'best practice 판단해서 처리해' }]
 				}
 			});
+			assert.match(check(), /deny/);
+			const shellResult = '<user_shell_command><command>sh example.sh</command><result>best practice 판단 적용</result></user_shell_command>';
+			const codexUser = text => ({ type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } });
+			write(codexUser(shellResult));
+			assert.equal(check(), '');
+			write(codexUser(shellResult + '\nbest practice 판단해서 적용해'));
 			assert.match(check(), /deny/);
 			writeFileSync(transcript, 'not json');
 			assert.equal(check(), '');
