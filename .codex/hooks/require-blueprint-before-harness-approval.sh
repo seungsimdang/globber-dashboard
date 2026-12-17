@@ -132,7 +132,25 @@ elif is_codex:
         if payload.get("type") in ("function_call", "custom_tool_call"):
             raw = str(payload.get("arguments") or payload.get("input") or "")
             if "harness-lab/SKILL.md" in raw or "harness-lab\\SKILL.md" in raw:
-                start = index
+                boundary = -1
+                for previous in range(index - 1, -1, -1):
+                    message = entries[previous].get("payload") or {}
+                    if message.get("type") != "message" or message.get("role") != "user":
+                        continue
+                    text = payload_text(message).strip()
+                    if not text or text.startswith(MARKERS):
+                        continue
+                    if re.fullmatch(r"(?:(?:이어서\s+)?(?:계속|진행|검토|승인|적용)|이어서)(?:해|해주세요|해줘|합니다|함)?[.!]?", text):
+                        continue
+                    boundary = previous
+                    break
+                visible = False
+                for previous in range(boundary + 1, index):
+                    message = entries[previous].get("payload") or {}
+                    if message.get("type") == "message" and message.get("role") == "assistant" and message.get("phase") in ("final", "commentary"):
+                        if not codex_blueprint_gaps(payload_text(message)):
+                            visible = True
+                start = boundary if visible else index
                 break
         elif payload.get("type") == "message" and payload.get("role") == "user":
             text = payload_text(payload)
