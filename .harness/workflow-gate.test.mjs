@@ -213,11 +213,33 @@ test('긴 대화에서도 앞서 승인한 동기화 지시를 판정기에 전�
   assert.match(request.policy, /push를 금지하거나 다른 승인 조건을 명시했다면/);
 }));
 
+test('동기화 선행 커밋·push의 오차단만 근거를 확인해 재검토한다', () => fixture(({ call, tool, verify, git, temp }) => {
+  const instruction = '작업 완료 후 허브와 연결 저장소를 동기화해.';
+  writeFileSync(join(temp, 'bin/codex'), `#!/usr/bin/env python3\nimport json,os,pathlib,sys\nrequest=json.loads(sys.stdin.read())\nresponse=os.environ.get('REVIEW_RESULT', '{}') if '차단의 오탐만 재검토' in request['policy'] else '{"block":true,"reason":"다른 저장소 동기화가 끝나지 않았습니다."}'\npathlib.Path(sys.argv[sys.argv.index('-o')+1]).write_text(response)\n`);
+  chmodSync(join(temp, 'bin/codex'), 0o755);
+  git(['add', '.codex/example.py', '.harness/fixture.test.mjs']);
+  call('UserPromptSubmit', { prompt: instruction });
+  assert.equal(verify().status, 0);
+  const review = result => ({ REVIEW_RESULT: JSON.stringify(result) });
+  const accepted = review({ overturn: true, user_quote: instruction });
+  const badQuote = review({ overturn: true, user_quote: '사용자가 말하지 않은 지시' });
+  const retain = review({ overturn: false, user_quote: '' });
+  for (const command of ['git commit -m message', 'git push origin main']) {
+    assert.ok(!blocked(tool('Bash', { command }, {}, accepted)));
+    assert.ok(blocked(tool('Bash', { command }, {}, badQuote)));
+    assert.ok(blocked(tool('Bash', { command }, {}, retain)));
+    assert.ok(blocked(tool('Bash', { command }, {}, { REVIEW_RESULT: 'not-json' })));
+  }
+}));
+
 test('의미 판정 실패는 전환·Stop에서 미확인으로 표시하고 기계적 검증 게이트는 유지', () => fixture(({ call, tool, verify }) => {
   call('UserPromptSubmit', { prompt: '승인 범위대로 수정해.' });
   const stopResult = call('Stop', { last_assistant_message: '진행 보고' }, { WORKFLOW_TEST_VERDICT: '잘못된 판정 출력' });
-  assert.ok(!blocked(stopResult));
-  assert.match(stopResult.stderr, /의미 판정은 미확인/);
+  assert.ok(blocked(stopResult));
+  assert.match(stopResult.decision.reason, /종료 판정이 실패/);
+  const retry = call('Stop', { last_assistant_message: '진행 보고', stop_hook_active: true }, { WORKFLOW_TEST_VERDICT: '잘못된 판정 출력' });
+  assert.ok(!blocked(retry));
+  assert.match(retry.stderr, /의미 판정은 미확인/);
   assert.ok(blocked(tool('collaborationspawn_agent')));
   assert.equal(verify().status, 0);
   const transResult = tool('collaborationspawn_agent', {}, {}, { WORKFLOW_TEST_VERDICT: '잘못된 판정 출력' });
@@ -298,7 +320,8 @@ test('워크플로 검사기의 잘못된 CLI 입력과 판정기 응답을 처�
   const state = JSON.parse(readFileSync(join(env.CODEX_WORKFLOW_GATE_DIR, requireStateName(env.CODEX_WORKFLOW_GATE_DIR)), 'utf8'));
   assert.doesNotMatch(state.prompts[0], /fixture-secret/);
   const missing = call('Stop', { last_assistant_message: '보고' }, { WORKFLOW_TEST_VERDICT: 'null' });
-  assert.match(missing.stderr, /의미 판정은 미확인/);
+  assert.ok(blocked(missing));
+  assert.match(missing.decision.reason, /종료 판정이 실패/);
 }));
 
 test('지정 검토자의 역할과 반환 상태를 현재 커밋 근거로 보존한다', () => fixture(({ call, env }) => {
@@ -365,4 +388,61 @@ test('질문 답변 근거는 최근 사용자 대화만 읽고 오래된 승인
   assert.deepEqual(read([user(reply), user('<hook_prompt>승인</hook_prompt>')]), [{ question: '커밋할까요?', answer: '적용' }]);
   assert.deepEqual(read([user(reply), ...Array.from({ length: 12 }, (_, i) => user(`다른 지시 ${i}`))]), []);
   assert.deepEqual(read([user('<send_user_message_question_reply>잘못된 JSON</send_user_message_question_reply>')]), []);
+}));
+
+test('커밋 오차단 재검토에 검증과 승인 질문 근거를 전달한다', () => fixture(({ call, tool, verify, git, temp }) => {
+  const requestFile = join(temp, 'recheck-request.json');
+  const instruction = '작업 완료 후 허브 하네스와 동기화된 저장소 하네스를 업데이트해.';
+  const reply = '<send_user_message_question_reply>[{"question":"수정 후 커밋하고 동기화할까요?","answer":"적용"}]</send_user_message_question_reply>';
+  const transcript = join(temp, 'context.jsonl');
+  const entry = text => JSON.stringify({ payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } });
+  writeFileSync(transcript, [entry(instruction), entry(reply), entry('이어서 진행해')].join('\n') + '\n');
+  writeFileSync(join(temp, 'bin/codex'), `#!/usr/bin/env python3\nimport json,pathlib,sys\nr=json.loads(sys.stdin.read())\nif '차단의 오탐만 재검토' in r['policy']:\n pathlib.Path(${JSON.stringify(requestFile)}).write_text(json.dumps(r))\n result={'overturn':True,'user_quote':${JSON.stringify(instruction)}}\nelse:\n result={'block':True,'reason':'커밋 실행은 허용됩니다. 하지만 후속 전환을 뒷받침할 별도 완료 보고 근거는 없습니다.'}\npathlib.Path(sys.argv[sys.argv.index('-o')+1]).write_text(json.dumps(result))\n`);
+  chmodSync(join(temp, 'bin/codex'), 0o755);
+  git(['add', '.codex/example.py', '.harness/fixture.test.mjs']);
+  call('UserPromptSubmit', { prompt: '이어서 진행해' });
+  assert.equal(verify().status, 0);
+  assert.ok(!blocked(tool('Bash', { command: 'git commit -m message' }, { transcript_path: transcript })));
+  const request = JSON.parse(readFileSync(requestFile, 'utf8'));
+  assert.deepEqual(request.verification.pending_commits[0].missing, []);
+  assert.deepEqual(request.verification.approval_question_replies, [{ question: '수정 후 커밋하고 동기화할까요?', answer: '적용' }]);
+  assert.match(request.policy, /향후 전체 완료 보고의 근거/);
+  assert.match(request.policy, /이전 동기화 지시를 자동으로 취소하지 않는다/);
+}));
+
+test('청사진 요청의 종료는 필수 항목과 변경 파일별 실제 diff를 확인한다', () => fixture(({ call }) => {
+  const answer = [
+    '## 하네스 7요소', ...['목표', '컨텍스트', '도구', '중간 산출물', '검증', '권한과 승인', '기록과 개선'].map(x => `- ${x}: 내용`),
+    ...['사람의 작업 절차', '산출물 계약과 완료 기준', '실행 모드', 'Agent 역할표와 선정 이유', 'Skill 목록', 'Orchestrator 흐름'].flatMap(x => [`## ${x}`, '내용']),
+    '## 테스트 프롬프트', '- 정상: 통과', '- 애매함: 보류', '- 실패 위험: 차단',
+    '<harness-plan>{"changes":[{"before_sha256":{".codex/example.py":"x",".codex/second.py":"y"}}]}</harness-plan>',
+    '```diff', 'diff --git a/.codex/example.py b/.codex/example.py', '--- a/.codex/example.py', '+++ b/.codex/example.py', '@@ -1 +1 @@', '-a', '+b', '```'
+  ].join('\n');
+  call('UserPromptSubmit', { prompt: '청사진을 전체 diff와 함께 제공해.' });
+  assert.ok(blocked(call('Stop', { last_assistant_message: '미완료입니다.' })));
+  assert.match(call('Stop', { last_assistant_message: answer }).decision.reason, /변경 파일별 diff/);
+  const full = answer + '\n```diff\ndiff --git a/.codex/second.py b/.codex/second.py\n--- a/.codex/second.py\n+++ b/.codex/second.py\n@@ -1 +1 @@\n-a\n+b\n```';
+  assert.ok(!blocked(call('Stop', { last_assistant_message: full })));
+  assert.ok(!blocked(call('Stop', { last_assistant_message: '미완료', stop_hook_active: true })));
+  call('UserPromptSubmit', { prompt: '청사진을 제공하지 않은 이유를 보고해.' });
+  assert.ok(!blocked(call('Stop', { last_assistant_message: '이유를 확인했습니다.' })));
+}));
+
+test('긴 청사진의 가려진 해시와 생략된 diff를 전체 원문 검사 근거로 구분한다', () => fixture(({ call, temp }) => {
+  const captured = join(temp, 'long-blueprint-request.json');
+  writeFileSync(join(temp, 'bin/codex'), `#!/usr/bin/env python3\nimport pathlib,sys\npathlib.Path(${JSON.stringify(captured)}).write_text(sys.stdin.read())\npathlib.Path(sys.argv[sys.argv.index('-o')+1]).write_text('{"block":false,"reason":"허용"}')\n`);
+  chmodSync(join(temp, 'bin/codex'), 0o755);
+  const plan = { changes: [{ before_sha256: { '.codex/example.py': 'a'.repeat(64) }, edit_sha256: 'b'.repeat(64) }] };
+  const answer = `<harness-plan>${JSON.stringify(plan)}</harness-plan>\n${'한글 내용 '.repeat(1200)}\ndiff --git a/.codex/example.py b/.codex/example.py\n--- a/.codex/example.py\n+++ b/.codex/example.py\n@@ -1 +1 @@\n-a\n+b\n`;
+  call('UserPromptSubmit', { prompt: '현재 상태를 보고해.' });
+  assert.ok(!blocked(call('Stop', { last_assistant_message: answer })));
+  const request = JSON.parse(readFileSync(captured, 'utf8'));
+  assert.equal(request.proposed_action.report.length, 6000);
+  assert.ok(!request.proposed_action.report.includes('a'.repeat(64)));
+  assert.ok(!request.proposed_action.report.includes('diff --git'));
+  assert.equal(request.verification.blueprint_report.report_truncated, true);
+  assert.equal(request.verification.blueprint_report.hash_format_valid, true);
+  assert.ok(!request.verification.blueprint_report.format_gaps.includes('변경 파일별 diff'));
+  assert.equal(request.verification.blueprint_report.content_matches_files, 'not_checked');
+  assert.match(request.policy, /발췌만으로 diff 또는 해시가 누락됐다고 단정하지 않는다/);
 }));
