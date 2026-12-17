@@ -12,7 +12,7 @@ import json, os, re, shlex, sys
 
 BASH_WRITE = re.compile(
     r"\bsed\s+(-\w+\s+)*-i|\btee\b|(^|[\s;&|(])(cp|mv|rm|mkdir|touch)\s"
-    r"|open\([^)]*[\"\x27][wa]|\b(?:f|fh|fp|out|handle|file)\.(?:write|write_text|write_bytes)\s*\(|writeFileSync|(^|[\s;&|(])(?:sh|bash|zsh)\s+-\w*c\b|(^|[\s;&|(])git\s+(apply|checkout|restore|rm|mv)\b"
+    r"|open\([^)]*[\"\x27][wa]|\b(?:f|fh|fp|out|handle|file)\.(?:write|write_text|write_bytes)\s*\(|writeFileSync|(^|[\s;&|(])(?:sh|bash|zsh)\s+-\w*c\b|(^|[\s;&|(])git\s+(apply|checkout|rm|mv)\b|(^|[\s;&|(])git\s+restore\b(?!(?=[^;&|\n]*(--staged\b|\s-S\b))(?![^;&|\n]*(--worktree\b|\s-W\b)))"
 )
 REDIRECT = re.compile(r"(^|[^0-9&>=\x2d])>>?\s*(?!&|/dev/null)[\w\"\x27./$~-]")
 
@@ -63,7 +63,8 @@ elif tool == "Bash":
     command = re.sub(r"\$\(cat\s+<<-?\s*[\"\x27]?(\w+)[\"\x27]?\n.*?\n\s*\1\s*\n?\s*\)", "Q", command, flags=re.S)
     # 따옴표 안 >는 리다이렉트가 아니라 따옴표 문자열을 자리표시로 바꿔 판정, -c 뒤 문자열은 셸 코드라 그대로 둠
     unquoted = re.sub(r"(?<!-c )(\"[^\"]*\"|\x27[^\x27]*\x27)", "Q", command)
-    if not (BASH_WRITE.search(command) or REDIRECT.search(unquoted) or re.search(r"\bpython3?\b", command)):
+    search_clean = re.sub(r"(?:^|(?<=[;&|(\s]))(?:grep|egrep|rg)\b[^;&|\n]*", lambda m: re.sub(r"\"[^\"]*\"|\x27[^\x27]*\x27", "Q", m.group(0)), command)
+    if not (BASH_WRITE.search(search_clean) or REDIRECT.search(unquoted) or re.search(r"\bpython3?\b", command)):
         sys.exit(0)
     moves = re.findall(r"(?:^|[;&|]\s*)cd\s+", unquoted)
     if moves:

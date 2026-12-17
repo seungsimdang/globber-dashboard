@@ -1107,7 +1107,7 @@ for (const tool of ['.claude', '.codex']) {
 			assert.equal(answer(claudeEntry, '가능한 방법은 확인했나요?', ['네. 확인했습니다.']), '');
 			assert.equal(answer(codexEntry, '확인했습니까', ['네. 확인했습니다.']), '');
 
-			const feasible = '훅으로 강제할 수 있는지 검토 후 보고해';
+			const feasible = '훅으로 강제할 수 있나요?';
 
 			for (const format of [claudeEntry, codexEntry]) {
 				assert.equal(
@@ -2292,6 +2292,8 @@ for (const tool of ['.claude', '.codex']) {
 			again: 'allow',
 			called: false
 		});
+		// 응답 기록이 없으면 재조회한 뒤에도 미답변을 차단한다
+		assert.equal(decide(question, { hook_event_name: 'Stop' }, unanswered, []).result, 'block');
 
 		// 미답변 판정이 한 번만 나오면 재판정 결과(답함)를 따라 통과
 		const flaky = `n=$(cat "$0.n" 2>/dev/null || echo 0); echo $((n + 1)) >"$0.n"; if [ "$n" = 0 ]; then ${unanswered}; else ${answered}; fi`;
@@ -2410,6 +2412,7 @@ test('코덱스 원인 판정 훅이 이번 턴 앞선 텍스트를 판정기에
 
 		assert.equal(result.stdout, '');
 		assert.ok(readFileSync(captured, 'utf8').includes('EARLIER-REASON'));
+		assert.match(readFileSync(captured, 'utf8'), /이유 질문이 여럿이면 질문별로/);
 	});
 });
 
@@ -3012,6 +3015,17 @@ else:
 	assert.equal(call([blueprint(patchPlan, true), message('user', '승인', true)], patch).status, 0);
 	assert.equal(call([], patch).status, 2);
 
+	// git restore --staged는 인덱스만 바꾸므로 하네스 경로가 함께 있어도 판정하지 않고, 작업 트리 복원은 차단
+	const bashCommand = command => ({ ...data, tool_name: 'Bash', tool_input: { command } });
+
+	assert.equal(call([], bashCommand(`git restore --staged a.txt && git add -- ${file}`)).status, 0);
+	assert.equal(call([], bashCommand(`git restore --staged --worktree ${file}`)).status, 2);
+	assert.equal(call([], bashCommand(`git restore ${file}`)).status, 2);
+	// grep 검색어 안의 쓰기 명령 문자열은 판정하지 않고, 리다이렉트와 sh -c 안의 쓰기 명령은 차단
+	assert.equal(call([], bashCommand(`grep -n "git restore" ${file}`)).status, 0);
+	assert.equal(call([], bashCommand(`grep -n "x" a.txt > ${file}`)).status, 2);
+	assert.equal(call([], bashCommand(`sh -c "git checkout ${file}"`)).status, 2);
+
 	// 과거 청사진 뒤 사용자 메시지는 판정기를 호출하지 않고 최종 청사진 이후만 판정
 	const oldPlan = { ...plan, id: 'old-plan' };
 	const callLog = join(project, 'judge-calls.log');
@@ -3040,6 +3054,22 @@ print(json.dumps({"decision": decision, "evidence": text}, ensure_ascii=False))
 		0
 	);
 	assert.equal(readFileSync(callLog, 'utf8').trim().split('\n').length, 1);
+	// 판정기 응답 해석 실패는 1회 재호출로 판정
+	const flaky = join(project, 'judge-flaky.log');
+
+	setStub(
+		'claude',
+		`#!/usr/bin/env python3
+import json, sys
+from pathlib import Path
+log = Path(${JSON.stringify(flaky)})
+first = not log.exists()
+log.write_text("called")
+text = json.load(sys.stdin)["user_reply"]
+print("not json" if first else json.dumps({"decision": "approve", "evidence": text}, ensure_ascii=False))
+`
+	);
+	assert.equal(call(approved).status, 0);
 	// 판정기는 런타임별 하나만 쓰고 실패해도 다른 판정기로 넘어가지 않음
 	setStub('claude', '#!/bin/sh\nexit 1\n');
 	setStub('codex', judgeScript('codex'));
@@ -3860,7 +3890,12 @@ test('Codex request_user_input_async는 질문 응답 훅을 거치지 않고 �
 
 		const codexAssistant = text => ({
 			type: 'response_item',
-			payload: { type: 'message', role: 'assistant', phase: 'final', content: [{ type: 'output_text', text }] }
+			payload: {
+				type: 'message',
+				role: 'assistant',
+				phase: 'final',
+				content: [{ type: 'output_text', text }]
+			}
 		});
 
 		const codexSkillCall = {
@@ -3894,68 +3929,135 @@ test('Codex request_user_input_async는 질문 응답 훅을 거치지 않고 �
 		assert.equal(answerCheck.status, 0, answerCheck.stderr);
 		assert.equal(answerCheck.stdout.trim(), '');
 
-		const blueprintCheck = (entries, question = '이 청사진을 적용할까요?', options = ['승인', '취소']) => {
+		const blueprintCheck = (
+			entries,
+			question = '이 청사진을 적용할까요?',
+			options = ['승인', '취소']
+		) => {
 			writeFileSync(transcript, `${entries.map(entry => JSON.stringify(entry)).join('\n')}\n`);
 
-			return spawnSync('sh', [resolve(H, '.codex/hooks/require-blueprint-before-harness-approval.sh')], {
-				input: JSON.stringify({
-					hook_event_name: 'PreToolUse',
-					tool_name: 'request_user_input_async',
-					tool_input: {
-						questions: [{ question, options }]
-					},
-					transcript_path: transcript
-				}),
-				encoding: 'utf8'
-			});
+			return spawnSync(
+				'sh',
+				[resolve(H, '.codex/hooks/require-blueprint-before-harness-approval.sh')],
+				{
+					input: JSON.stringify({
+						hook_event_name: 'PreToolUse',
+						tool_name: 'request_user_input_async',
+						tool_input: {
+							questions: [{ question, options }]
+						},
+						transcript_path: transcript
+					}),
+					encoding: 'utf8'
+				}
+			);
 		};
 
 		const start = [codexUser('하네스 고쳐'), codexSkillCall];
+
 		const blueprint = [
 			'## 수정 청사진',
 			'### 하네스 7요소',
 			...['목표', '컨텍스트', '도구', '중간 산출물', '검증', '권한과 승인', '기록과 개선'].map(
-				label => '| ' + label + ' | 기존 훅의 역할 확인 |'
+				label => `| ${label} | 기존 훅의 역할 확인 |`
 			),
-			...['사람의 작업 절차', '산출물 계약과 완료 기준', '실행 모드', 'Agent 역할표와 선정 이유', 'Skill 목록', 'Orchestrator 흐름'].flatMap(
-				label => ['### ' + label, '기존 Codex 훅을 수정하고 시험합니다.']
-			),
+			...[
+				'사람의 작업 절차',
+				'산출물 계약과 완료 기준',
+				'실행 모드',
+				'Agent 역할표와 선정 이유',
+				'Skill 목록',
+				'Orchestrator 흐름'
+			].flatMap(label => [`### ${label}`, '기존 Codex 훅을 수정하고 시험합니다.']),
 			'### 테스트 프롬프트',
 			'- 정상: 완성된 청사진 뒤 승인',
 			'- 애매함: 일반 질문',
 			'- 실패 위험: 청사진 누락'
 		].join('\n');
+
 		assert.equal(blueprintCheck([...start, codexUser('진행')]).status, 2);
-		assert.equal(blueprintCheck(start, blueprint + '\n적용할까요?').status, 2);
-		assert.equal(blueprintCheck(start, '어느 저장소를 확인할까요?', ['Amore', 'waveness']).status, 0);
-		assert.equal(blueprintCheck([...start, codexAssistant(blueprint)]).status, 0);
-		const visibleCommentary = value => ({ ...codexAssistant(value), payload: { ...codexAssistant(value).payload, phase: 'commentary' } });
-		const boldBlueprint = blueprint.replace(/^### ([^\n]+)$/gm, '**$1**').replace(/\| ([^|]+) \| 기존 훅의 역할 확인 \|/g, '- $1: 기존 훅의 역할 확인');
-		assert.equal(blueprintCheck([...start, visibleCommentary(boldBlueprint)]).status, 0);
-		assert.equal(blueprintCheck([...start, visibleCommentary(boldBlueprint.replace('**실행 모드**\n기존 Codex 훅을 수정하고 시험합니다.\n', ''))]).status, 2);
-		const inlineCases = boldBlueprint.replace('- 정상: 완성된 청사진 뒤 승인\n- 애매함: 일반 질문\n- 실패 위험: 청사진 누락', '정상: 완료. 애매함: 일반 질문. 실패 위험: 누락.');
-		assert.equal(blueprintCheck([...start, visibleCommentary(inlineCases)]).status, 0);
-		const noTitle = blueprint.replace('## 수정 청사진\n', '');
-		assert.equal(blueprintCheck([...start, codexAssistant(noTitle), codexUser('검토함')]).status, 0);
-		const noTitleMissingElements = noTitle.replace(/### 하네스 7요소\n(?:\|[^\n]*\n){7}/, '');
-		assert.equal(blueprintCheck([...start, codexAssistant(blueprint), codexUser('확인'), codexAssistant(noTitleMissingElements), codexUser('검토함')]).status, 2);
-		const noTitleIncomplete = noTitle.replace('### 실행 모드\n기존 Codex 훅을 수정하고 시험합니다.\n', '');
-		assert.equal(blueprintCheck([...start, codexAssistant(blueprint), codexUser('확인'), codexAssistant(noTitleIncomplete), codexUser('검토함')]).status, 2);
-		const incomplete = blueprint.replace('### 실행 모드\n기존 Codex 훅을 수정하고 시험합니다.\n', '');
-		const denied = blueprintCheck([...start, codexAssistant(incomplete), codexUser('검토함')]);
-		assert.equal(denied.status, 2);
-		assert.match(denied.stderr, /누락: 실행 모드/);
+		assert.equal(blueprintCheck(start, `${blueprint}\n적용할까요?`).status, 2);
 		assert.equal(
-			blueprintCheck([
-				...start,
-				codexAssistant(blueprint),
-				codexUser('검토함')
-			]).status,
+			blueprintCheck(start, '어느 저장소를 확인할까요?', ['Amore', 'waveness']).status,
 			0
 		);
+		assert.equal(blueprintCheck([...start, codexAssistant(blueprint)]).status, 2);
+
+		const incomplete = blueprint.replace(
+			'### 실행 모드\n기존 Codex 훅을 수정하고 시험합니다.\n',
+			''
+		);
+		const denied = blueprintCheck([...start, codexAssistant(incomplete), codexUser('검토함')]);
+
+		assert.equal(denied.status, 2);
+		assert.match(denied.stderr, /누락: 실행 모드/);
+
+		const plan = {
+			skill: 'harness-lab',
+			root: H,
+			changes: [
+				{
+					before_sha256: { 'harness/example.sh': 'a'.repeat(64) },
+					edit_sha256: 'b'.repeat(64)
+				}
+			]
+		};
+
+		const approvalPlan = `<harness-plan>${JSON.stringify(plan)}</harness-plan>`;
+		const shownPlan = body => [...start, codexAssistant(body), codexUser('검토함')];
+		const visibleCommentary = value => ({ ...codexAssistant(value), payload: { ...codexAssistant(value).payload, phase: 'commentary' } });
+		const boldBlueprint = blueprint.replace(/^### ([^\n]+)$/gm, '**$1**').replace(/\| ([^|]+) \| 기존 훅의 역할 확인 \|/g, '- $1: 기존 훅의 역할 확인');
+		assert.equal(blueprintCheck([...start, visibleCommentary(`${boldBlueprint}\n${approvalPlan}`)]).status, 0);
+		assert.equal(blueprintCheck([...start, visibleCommentary(`${boldBlueprint.replace('**실행 모드**\n기존 Codex 훅을 수정하고 시험합니다.\n', '')}\n${approvalPlan}`)]).status, 2);
+		const inlineCases = boldBlueprint.replace('- 정상: 완성된 청사진 뒤 승인\n- 애매함: 일반 질문\n- 실패 위험: 청사진 누락', '정상: 완료. 애매함: 일반 질문. 실패 위험: 누락.');
+		assert.equal(blueprintCheck([...start, visibleCommentary(`${inlineCases}\n${approvalPlan}`)]).status, 0);
+
+		const stopBlueprint = (answer, active = false) => {
+			writeFileSync(
+				transcript,
+				[...start, codexUser('청사진 제시해')].map(entry => JSON.stringify(entry)).join('\n')
+			);
+
+			return spawnSync(
+				'sh',
+				[resolve(H, '.codex/hooks/require-blueprint-before-harness-approval.sh')],
+				{
+					input: JSON.stringify({
+						hook_event_name: 'Stop',
+						transcript_path: transcript,
+						last_assistant_message: answer,
+						stop_hook_active: active
+					}),
+					encoding: 'utf8'
+				}
+			).stdout;
+		};
+
+		const noTitle = blueprint.replace('## 수정 청사진\n', '');
+		assert.equal(blueprintCheck(shownPlan(`${noTitle}\n${approvalPlan}`)).status, 0);
+		const noTitleMissingElements = noTitle.replace(/### 하네스 7요소\n(?:\|[^\n]*\n){7}/, '');
+		assert.equal(blueprintCheck([...shownPlan(`${blueprint}\n${approvalPlan}`), codexAssistant(`${noTitleMissingElements}\n${approvalPlan}`), codexUser('검토함')]).status, 2);
+		const noTitleIncomplete = noTitle.replace('### 실행 모드\n기존 Codex 훅을 수정하고 시험합니다.\n', '');
+		assert.equal(blueprintCheck([...shownPlan(`${blueprint}\n${approvalPlan}`), codexAssistant(`${noTitleIncomplete}\n${approvalPlan}`), codexUser('검토함')]).status, 2);
+		assert.equal(blueprintCheck(shownPlan(blueprint)).status, 2);
+		assert.equal(blueprintCheck(shownPlan(`${blueprint}\n${approvalPlan}`)).status, 0);
+		assert.match(
+			blueprintCheck(shownPlan(`${blueprint}\n${approvalPlan.replace('b'.repeat(64), 'invalid')}`))
+				.stderr,
+			/edit_sha256/
+		);
+		assert.equal(stopBlueprint(blueprint), '');
+		assert.match(stopBlueprint(incomplete), /누락.*실행 모드/);
+		assert.match(stopBlueprint(`${blueprint}\n이 변경을 승인하시겠습니까?`), /edit_sha256/);
+		assert.equal(stopBlueprint(`${blueprint}\n${approvalPlan}\n이 변경을 승인하시겠습니까?`), '');
+		assert.equal(stopBlueprint(incomplete, true), '');
+
+		assert.equal(blueprintCheck([...shownPlan(`${blueprint}\n${approvalPlan}`), codexSkillCall]).status, 0);
+		assert.equal(blueprintCheck([...shownPlan(`${blueprint}\n${approvalPlan}`), codexUser('다른 훅을 새로 수정해'), codexSkillCall]).status, 2);
+		assert.equal(blueprintCheck([...shownPlan(`${incomplete}\n${approvalPlan}`), codexSkillCall]).status, 2);
 
 		// 같은 작업에서 스킬을 다시 읽어도 화면에 제시한 청사진을 잃지 않음
-		assert.equal(blueprintCheck([...start, codexAssistant(blueprint), codexUser('이어서 진행해'), codexSkillCall]).status, 0);
+		assert.equal(blueprintCheck([...start, codexAssistant(`${blueprint}\n${approvalPlan}`), codexUser('이어서 진행해'), codexSkillCall]).status, 0);
 		// 새로운 작업의 스킬 재독에는 이전 작업의 청사진을 재사용하지 않음
 		assert.equal(blueprintCheck([...start, codexAssistant(blueprint), codexUser('다른 훅을 새로 수정해'), codexSkillCall]).status, 2);
 		assert.equal(blueprintCheck([...start, codexAssistant(incomplete), codexUser('이어서 진행해'), codexSkillCall]).status, 2);
@@ -4195,4 +4297,96 @@ test('구현 작업자 승인 훅이 선언 누락·선언 초과·질문 창 �
 	} finally {
 		rmSync(fixture, { recursive: true, force: true });
 	}
+});
+
+test('Codex는 연결된 혼합 질문과 검토 보고의 판정 시점을 구분한다', () => {
+	withTmp('codex-mixed-verdict-', tmp => {
+		const transcript = join(tmp, 'transcript.jsonl');
+		const judge = join(tmp, 'judge.sh');
+		const primary = '이 정책을 훅으로 강제할 수 있나요?';
+		const related = '기존 훅이 이 정책을 강제하는 거 맞나요?';
+		const unrelated = '프로젝트 동기화가 끝난 거 맞나요?';
+
+		const decision = secondary => ({
+			primary: { text: primary, kind: 'feasibility', target: '정책' },
+			secondary: { text: secondary, kind: 'confirmation', target: '정책' },
+			same_target: secondary === related
+		});
+
+		const entry = (role, text) => ({
+			payload: { role, type: 'message', content: [{ type: 'text', text }] }
+		});
+
+		const hook = data =>
+			spawnSync('sh', [resolve(H, '.codex/hooks/require-feasibility-verdict.sh')], {
+				input: JSON.stringify({ session_id: 'mixed', transcript_path: transcript, ...data }),
+				encoding: 'utf8',
+				env: { ...env, TMPDIR: tmp, STOP_JUDGE_BIN: judge }
+			});
+
+		const answer = (prompt, first, final = first) => {
+			writeFileSync(
+				transcript,
+				[entry('user', prompt), entry('assistant', first)].map(JSON.stringify).join('\n')
+			);
+			hook({ hook_event_name: 'UserPromptSubmit', prompt });
+
+			return hook({ hook_event_name: 'Stop', last_assistant_message: final }).stdout;
+		};
+
+		const setJudge = value => {
+			writeFileSync(judge, `#!/bin/sh\nprintf '%s\\n' '${JSON.stringify(value)}'\n`);
+			chmodSync(judge, 0o755);
+		};
+
+		setJudge(decision(related));
+		assert.equal(JSON.parse(answer(`${primary} ${related}`, '네.')).decision, 'block');
+		assert.equal(answer(`${primary} ${related}`, '가능합니다. 그 규칙도 존재합니다.'), '');
+		setJudge(decision(unrelated));
+		assert.equal(answer(`${primary} ${unrelated}`, '네.'), '');
+
+		const report = '훅으로 강제할 수 있는지 검토 후 보고해';
+
+		assert.equal(answer(report, '확인하겠습니다.', '가능합니다. 검토 근거입니다.'), '');
+		assert.equal(JSON.parse(answer(report, '가능합니다.', '검토 결과입니다.')).decision, 'block');
+	});
+});
+
+test('Codex CodeRabbit 리뷰에서 요청한 Jira 이슈의 읽기만 허용한다', () => {
+	withTmp('coderabbit-atlassian-', tmp => {
+		const transcript = join(tmp, 'transcript.jsonl');
+		const entry = text => ({ payload: { role: 'user', type: 'message', content: text } });
+
+		const hook = (prompts, operation, toolInput = {}) => {
+			writeFileSync(transcript, prompts.map(entry).map(JSON.stringify).join('\n'));
+
+			return spawnSync('python3', [resolve(H, '.codex/hooks/restrict-triage-atlassian.py')], {
+				input: JSON.stringify({
+					hook_event_name: 'PreToolUse',
+					transcript_path: transcript,
+					tool_name: `mcp__codex_apps__atlassian_${operation}`,
+					tool_input: toolInput
+				}),
+				encoding: 'utf8'
+			}).stdout;
+		};
+
+		const review = '$coderabbit-triage main 기준으로 리뷰 진행해';
+
+		assert.match(hook([review, '이어서 작업해'], 'getaccessibleatlassianresources'), /deny/);
+		assert.match(
+			hook([review, '왜 ITD-8111 Jira 조회함?'], 'getjiraissue', { issueIdOrKey: 'ITD-8111' }),
+			/deny/
+		);
+
+		const allowed = [review, 'ITD-8111 Jira 본문도 확인해'];
+
+		assert.equal(hook(allowed, 'getjiraissue', { issueIdOrKey: 'ITD-8111' }), '');
+		assert.match(hook(allowed, 'getjiraissue', { issueIdOrKey: 'ITD-7111' }), /deny/);
+		assert.match(hook(allowed, 'editjiraissue', { issueIdOrKey: 'ITD-8111' }), /deny/);
+		assert.equal(
+			hook(['ITD-8111 Jira 본문을 확인해'], 'getjiraissue', { issueIdOrKey: 'ITD-8111' }),
+			''
+		);
+	});
 });
