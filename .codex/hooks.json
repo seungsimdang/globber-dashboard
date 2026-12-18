@@ -182,6 +182,15 @@
             "command": "sh \"$(git rev-parse --show-toplevel)/.codex/hooks/require-korean-todo.sh\""
           }
         ]
+      },
+      {
+        "matcher": "^mcp__(?:codex_apps__)?atlassian_",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$(git rev-parse --show-toplevel)/.codex/hooks/restrict-triage-atlassian.py\""
+          }
+        ]
       }
     ],
     "PostToolUse": [
@@ -243,6 +252,10 @@
           {
             "type": "command",
             "command": "python3 \"$(git rev-parse --show-toplevel)/.codex/hooks/require-ask-tool-for-decisions.py\""
+          },
+          {
+            "type": "command",
+            "command": "sh \"$(git rev-parse --show-toplevel)/.codex/hooks/require-blueprint-before-harness-approval.sh\""
           }
         ]
       },
