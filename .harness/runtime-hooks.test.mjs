@@ -2054,6 +2054,27 @@ test('.claude 메모리 훅이 작업 중 메시지 뒤에 묻힌 저장 요청�
 
 		assert.equal(saveWithRejected('메모리 업데이트해'), 0);
 		assert.equal(saveWithRejected('이것도 오탐임?'), 2);
+
+		// 질문 창은 고른 답만 기록되므로 메모리를 묻는 질문의 수정 쪽 답은 요청으로 봄
+		const saveWithAnswer = (question, value) => {
+			const answer = JSON.stringify({ type: 'user', toolUseResult: { answers: { [question]: value } }, message: { role: 'user', content: [{ type: 'tool_result', content: value }] } });
+			writeFileSync(transcript, [JSON.stringify({ type: 'user', message: { role: 'user', content: '이어서 작업해' } }), answer].join('\n'));
+			return runIn(
+				'.claude',
+				'require-memory-request',
+				{
+					hook_event_name: 'PreToolUse',
+					tool_name: 'Write',
+					tool_input: { file_path: '/home/u/.claude/projects/p/memory/a.md' },
+					transcript_path: transcript
+				},
+				tmp
+			).status;
+		};
+		assert.equal(saveWithAnswer('메모리의 해시 항목을 고칠까요?', '업데이트'), 0);
+		assert.equal(saveWithAnswer('메모리의 해시 항목을 고칠까요?', '그대로 두기'), 2);
+		assert.equal(saveWithAnswer('메모리의 해시 항목을 고칠까요?', '저장하지 마'), 2);
+		assert.equal(saveWithAnswer('청사진을 승인하시나요?', '업데이트'), 2);
 	});
 });
 
@@ -2716,6 +2737,13 @@ test('하네스 편집 승인 판정은 작업 중 보낸 사용자 메시지(qu
 
 	assert.equal(run.status, 0, run.stderr);
 	assert.equal(run.stdout.trim(), "('user', 'ㄱㄱ')");
+});
+
+test('하네스 편집 승인 판정은 질문 창 답에 질문 문장을 함께 넘긴다', () => {
+	const script = 'import sys; sys.path.insert(0, sys.argv[1]); from harness_edit_approval import message; print(message({"type": "user", "toolUseResult": {"answers": {"청사진 승인?": "승인", "메모리 수정?": "업데이트"}}})[1])';
+	const run = spawnSync('python3', ['-c', script, resolve(H, '.harness')], { encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
+	assert.equal(run.status, 0, run.stderr);
+	assert.equal(run.stdout.trim(), '질문: 청사진 승인?\n답: 승인\n질문: 메모리 수정?\n답: 업데이트');
 });
 
 test('하네스 편집은 승인된 전체 경로·파일 상태·편집 내용이 일치할 때만 허용', () => {
