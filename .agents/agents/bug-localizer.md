@@ -2,7 +2,7 @@
 name: bug-localizer
 description: 버그 리포트를 기반으로 코드베이스에서 결함 위치를 탐지하고 근본 원인을 분석할 때 호출한다.
 model: inherit
-swarm_model: gemini-4-hydrogen-medium
+swarm_model: gemini-helium-medium
 subagent: true
 mainAgent: false
 tools:

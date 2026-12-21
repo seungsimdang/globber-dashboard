@@ -2,7 +2,7 @@
 name: security-reviewer
 description: 코드베이스의 보안 취약점 탐지, 인증/인가 검토, 보안 정책 준수 확인이 필요할 때 호출한다.
 model: inherit
-swarm_model: gemini-4-hydrogen-medium
+swarm_model: gemini-helium-medium
 subagent: true
 mainAgent: false
 tools:

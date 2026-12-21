@@ -2,7 +2,7 @@
 name: code-reviewer
 description: 구현된 코드의 로직 정확성, 가독성, 코드 품질을 검토할 때 호출한다. 구현 완료 후 변경된 파일을 대상으로 실행한다.
 model: inherit
-swarm_model: gemini-4-hydrogen-medium
+swarm_model: gemini-helium-medium
 subagent: true
 mainAgent: false
 tools:

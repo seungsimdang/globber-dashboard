@@ -2,7 +2,7 @@
 name: bug-fixer
 description: 결함 위치 분석 결과를 기반으로 코드를 직접 수정하고 수정 요약을 작성할 때 호출한다.
 model: inherit
-swarm_model: gemini-4-hydrogen-medium
+swarm_model: gemini-helium-medium
 subagent: true
 mainAgent: false
 tools:

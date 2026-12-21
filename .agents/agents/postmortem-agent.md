@@ -2,7 +2,7 @@
 name: postmortem-agent
 description: 처리 완료된 버그의 패턴을 분석하고 재발 방지 문서를 생성할 때 호출한다.
 model: inherit
-swarm_model: gemini-4-hydrogen-medium
+swarm_model: gemini-helium-medium
 subagent: true
 mainAgent: false
 tools:
