@@ -2,7 +2,7 @@
 name: frontend-developer
 description: UI 컴포넌트 구현, 비즈니스 로직 작성, 프론트엔드 페이지·컴포넌트 개발이 필요할 때 호출한다.
 model: inherit
-swarm_model: gemini-4-hydrogen-medium
+swarm_model: gemini-helium-medium
 subagent: true
 mainAgent: false
 tools:

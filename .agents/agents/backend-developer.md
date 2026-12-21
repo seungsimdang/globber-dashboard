@@ -2,7 +2,7 @@
 name: backend-developer
 description: DB 구조 설계, 서버 API 구현, 백엔드 비즈니스 로직 작성이 필요할 때 호출한다.
 model: inherit
-swarm_model: gemini-4-hydrogen-medium
+swarm_model: gemini-helium-medium
 subagent: true
 mainAgent: false
 tools:
