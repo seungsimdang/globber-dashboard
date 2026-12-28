@@ -71,9 +71,6 @@ export const isNotFoundError = (error: unknown): boolean =>
 /** 서버 표시 이름 */
 export const SERVER_LABEL: Record<CityServer, string> = { prod: "운영", dev: "개발" };
 
-/** 운영 서버 쓰기 불가 안내 문구 */
-export const PROD_WRITE_NOTICE = "운영 서버는 쓰기 인증 준비 전이라 조회만 할 수 있습니다.";
-
 /** 서버 이름이 붙은 화면 문구 */
 export const serverMessages = (server: CityServer) => {
   const label = SERVER_LABEL[server];

@@ -7,9 +7,6 @@ import { Button } from "@/components/common/Button";
 import type { City, CityServer } from "@/types/city";
 import { serverMessages } from "@/utils/cityErrorMessage";
 
-/** 운영 탭 안내 줄과 비활성 쓰기 버튼을 aria-describedby로 잇는 id */
-export const PROD_WRITE_NOTICE_ID = "prod-write-notice";
-
 type CityListTableProps = {
   server: CityServer;
   cities: City[];
@@ -45,8 +42,6 @@ export const CityListTable = ({
   onDeleteCity,
 }: CityListTableProps) => {
   const messages = serverMessages(server);
-  const writeDisabled = server === "prod";
-  const writeNoticeId = writeDisabled ? PROD_WRITE_NOTICE_ID : undefined;
   const hasKeyword = keyword.trim().length > 0;
   const showEmpty = !isLoading && !isError && cities.length === 0;
   const showRows = !isLoading && !isError && cities.length > 0;
@@ -150,8 +145,6 @@ export const CityListTable = ({
                           variant="ghost"
                           size="icon"
                           aria-label={`${city.name} 수정`}
-                          disabled={writeDisabled}
-                          aria-describedby={writeNoticeId}
                           onClick={() => onEditCity(city)}
                         >
                           <Pencil className="h-4 w-4" aria-hidden="true" />
@@ -160,8 +153,6 @@ export const CityListTable = ({
                           variant="ghost"
                           size="icon"
                           aria-label={`${city.name} 삭제`}
-                          disabled={writeDisabled}
-                          aria-describedby={writeNoticeId}
                           onClick={() => onDeleteCity(city)}
                         >
                           <Trash2 className="h-4 w-4" aria-hidden="true" />

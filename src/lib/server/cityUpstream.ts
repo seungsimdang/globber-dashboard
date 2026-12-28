@@ -1,6 +1,6 @@
 // 서버 전용: 상류 도시 API 호출, 입력 검증, 에러 매핑
 // 상류 본문 전체·스택·헤더는 전달하지 않고 메시지 문자열만 꺼내 사용함
-import type { ApiFail, ApiSuccess, CityRequest } from "@/types/city";
+import type { ApiFail, ApiSuccess, CityRequest, CityServer } from "@/types/city";
 import {
   CITY_API_TIMEOUT_MS,
   getCityApiBaseUrl,
@@ -76,16 +76,14 @@ const readFailMessage = (body: unknown) => {
 const CONNECT_FAIL = "도시 서버에 연결할 수 없습니다.";
 const AUTH_FAIL = "서버 인증에 실패했습니다.";
 
-// 토큰은 개발 서버 전용이라 운영에는 authenticated: true를 타입으로 만들 수 없음
-// 개발 쓰기만 true이고 조회는 토큰 없이 보냄
+// 쓰기만 authenticated: true이고 조회는 토큰 없이 보냄
 type ProxyOptions = {
+  server: CityServer;
+  authenticated: boolean;
   method: "GET" | "POST" | "PUT" | "DELETE";
   body?: CityRequest;
   expect: "array" | "object";
-} & (
-  | { server: "prod"; authenticated: false }
-  | { server: "dev"; authenticated: boolean }
-);
+};
 
 // 성공이면 ApiSuccess, 실패면 에러 매핑된 ApiFail 응답을 반환함
 export async function proxyCityApi(
@@ -108,7 +106,7 @@ export async function proxyCityApi(
         body: body ? JSON.stringify(body) : undefined,
       });
 
-    const upstream = authenticated ? await withCityApiToken(call) : await call();
+    const upstream = authenticated ? await withCityApiToken(server, call) : await call();
     const parsed: unknown = await upstream.json().catch(() => null);
 
     if (upstream.ok) {

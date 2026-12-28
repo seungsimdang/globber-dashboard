@@ -11,8 +11,7 @@ const parseCityId = async ({ params }: Context) => {
 };
 
 export const PUT = withSession(async (request: Request, context: Context) => {
-  // 운영 쓰기 거부는 cityId·본문·환경 변수를 읽기 전에 처리함
-  const resolved = resolveCityServer(request, { write: true });
+  const resolved = resolveCityServer(request);
   if ("response" in resolved) return resolved.response;
 
   const cityId = await parseCityId(context);
@@ -36,7 +35,7 @@ export const PUT = withSession(async (request: Request, context: Context) => {
 });
 
 export const DELETE = withSession(async (request: Request, context: Context) => {
-  const resolved = resolveCityServer(request, { write: true });
+  const resolved = resolveCityServer(request);
   if ("response" in resolved) return resolved.response;
 
   const cityId = await parseCityId(context);

@@ -66,23 +66,26 @@ describe("/api/cities 핸들러", () => {
     expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe("http://upstream.test/api/v1/cities/all");
   });
 
-  it("운영 POST는 본문·환경 설정·상류를 확인하기 전에 403으로 거부한다", async () => {
-    vi.stubEnv("CITY_API_PROD_BASE_URL", "");
-    vi.stubEnv("CITY_API_TEST_EMAIL", "");
-    const fetchMock = vi.fn();
+  it("운영 POST는 운영 로그인으로 받은 토큰을 붙여 운영 상류로 보낸다", async () => {
+    vi.stubEnv("CITY_API_PROD_BASE_URL", "http://prod.test");
+    vi.stubEnv("CITY_API_PROD_LOGIN_EMAIL", "prod@example.com");
+    vi.stubEnv("CITY_API_PROD_LOGIN_KEY", "prod-key");
+    const fetchMock = vi.fn(async (url: string) =>
+      url.endsWith("/auth/test-login")
+        ? json(200, { data: { accessToken: "prod-tok" } })
+        : json(200, { status: "success", data: { cityId: 1 } }),
+    );
     vi.stubGlobal("fetch", fetchMock);
     const { POST } = await import("@/app/api/cities/route");
-    const response = await POST(req("POST", { server: "prod", type: "application/json", body: "{broken" }));
+    const response = await POST(req("POST", { server: "prod", type: "application/json", body: JSON.stringify(valid) }));
 
-    expect(response.status).toBe(403);
-    expect(await response.json()).toMatchObject({
-      status: "fail",
-      data: "운영 서버는 쓰기 인증 준비 전이라 조회만 할 수 있습니다.",
-    });
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(response.status).toBe(200);
+    const [url, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(url).toBe("http://prod.test/api/v1/cities");
+    expect(init.headers).toMatchObject({ Authorization: "Bearer prod-tok" });
   });
 
-  it("세션이 없는 운영 POST는 운영 쓰기 차단보다 먼저 401을 반환한다", async () => {
+  it("세션이 없는 운영 POST는 401이고 상류를 호출하지 않는다", async () => {
     getSession.mockResolvedValue(null);
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);

@@ -1,22 +1,17 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { Info, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { Button } from "@/components/common/Button";
 import { LogoutButton } from "@/components/common/LogoutButton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/common/Tabs";
 import { CityFormModal, type CityFormMode } from "@/components/cities/CityFormModal";
-import { CityListTable, PROD_WRITE_NOTICE_ID } from "@/components/cities/CityListTable";
+import { CityListTable } from "@/components/cities/CityListTable";
 import { DeleteConfirmDialog } from "@/components/cities/DeleteConfirmDialog";
 import { SearchInput } from "@/components/cities/SearchInput";
 import { useCities } from "@/hooks/useCities";
 import type { City, CityServer } from "@/types/city";
-import {
-  PROD_WRITE_NOTICE,
-  SERVER_LABEL,
-  getListErrorMessage,
-  serverMessages,
-} from "@/utils/cityErrorMessage";
+import { SERVER_LABEL, getListErrorMessage, serverMessages } from "@/utils/cityErrorMessage";
 
 const SERVERS: CityServer[] = ["prod", "dev"];
 
@@ -41,7 +36,6 @@ export const CitiesPageContent = () => {
   const handleSearch = useCallback((next: string) => setKeyword(next), []);
   const hasKeyword = keyword.trim().length > 0;
   const showCount = !isLoading && !isError;
-  const isProd = server === "prod";
 
   const openAddModal = () => setFormModal({ mode: "create", city: null });
   const openEditModal = (city: City) => setFormModal({ mode: "edit", city });
@@ -57,11 +51,7 @@ export const CitiesPageContent = () => {
       <header className="flex items-center justify-between gap-4">
         <h1 className="text-2xl font-semibold text-gray-900">도시 관리</h1>
         <div className="flex items-center gap-2">
-          <Button
-            onClick={openAddModal}
-            disabled={isProd}
-            aria-describedby={isProd ? PROD_WRITE_NOTICE_ID : undefined}
-          >
+          <Button onClick={openAddModal}>
             <Plus className="h-4 w-4" aria-hidden="true" />
             도시 추가
           </Button>
@@ -81,16 +71,6 @@ export const CitiesPageContent = () => {
             </TabsTrigger>
           ))}
         </TabsList>
-
-        {isProd ? (
-          <p
-            id={PROD_WRITE_NOTICE_ID}
-            className="-mt-3 flex items-center gap-2 rounded-lg bg-amber-50 px-4 py-2 text-sm text-amber-800"
-          >
-            <Info className="h-4 w-4" aria-hidden="true" />
-            {PROD_WRITE_NOTICE}
-          </p>
-        ) : null}
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <SearchInput onSearch={handleSearch} />
