@@ -11,8 +11,10 @@ Next 서버 경유(`/api/cities*` Route Handler)로 호출한다. 브라우저�
 
 | 환경 변수 | 용도 |
 | --- | --- |
-| `CITY_API_PROD_BASE_URL` | 운영 기준 주소. 조회 전용, 토큰 없음 |
+| `CITY_API_PROD_BASE_URL` | 운영 기준 주소. 조회·쓰기·`/api/v1/auth/test-login` |
 | `CITY_API_DEV_BASE_URL` | 개발 기준 주소. 조회·쓰기·`/api/v1/dev/test-login` |
+| `CITY_API_PROD_LOGIN_EMAIL` | 운영 서버 토큰 발급용 계정 이메일 |
+| `CITY_API_PROD_LOGIN_KEY` | 운영 서버 토큰 발급용 키(`X-Test-Login-Key` 헤더) |
 | `CITY_API_TEST_EMAIL` | 개발 서버 토큰 발급용 테스트 계정 이메일 |
 
 - 주소가 비었거나 http(s) 형식이 아니면 해당 서버 요청만 500 `서버 설정 오류: 운영|개발 서버 주소가 설정되지 않았습니다.`
@@ -22,10 +24,11 @@ Next 서버 경유(`/api/cities*` Route Handler)로 호출한다. 브라우저�
 | 내부 엔드포인트 | `server=prod` | `server=dev` |
 | --- | --- | --- |
 | GET `/api/cities` | 운영 상류 조회 | 개발 상류 조회 |
-| POST `/api/cities` | 403 | 개발 상류 쓰기(토큰) |
-| PUT·DELETE `/api/cities/{cityId}` | 403 | 개발 상류 쓰기(토큰) |
+| POST `/api/cities` | 운영 상류 쓰기(토큰) | 개발 상류 쓰기(토큰) |
+| PUT·DELETE `/api/cities/{cityId}` | 운영 상류 쓰기(토큰) | 개발 상류 쓰기(토큰) |
 
-- 운영 쓰기 403 문구: `운영 서버는 쓰기 인증 준비 전이라 조회만 할 수 있습니다.` 판정 순서는 세션(401), `server`(400), 운영 쓰기(403), 기존 검증, 상류 호출이다.
+- 판정 순서는 세션(401), `server`(400), 입력 검증, 상류 호출이다. 토큰은 서버별로 따로 보관한다.
+- 로그인 이메일이나 키가 없으면 해당 서버 쓰기만 500 `서버 설정 오류: 운영|개발 서버 로그인 계정이 설정되지 않았습니다.`
 - 운영 응답 형식·필드가 개발과 같은지는 확인 필요다.
 
 상세 설계와 에러 매핑은 Swagger 원본(`/v3/api-docs` OpenAPI "GLOBBER")을 기준으로 한다.
@@ -68,11 +71,12 @@ type CityRequest = {
 | 도시 추가 | POST | `/api/v1/cities` | `CityRequest` | `CityResponse` | 필수 |
 | 도시 수정 | PUT | `/api/v1/cities/{cityId}` | `CityRequest` | `CityResponse` | 필수 |
 | 도시 삭제 | DELETE | `/api/v1/cities/{cityId}` | - | 삭제된 `CityResponse` | 필수 |
-| 토큰 발급 | POST | `/api/v1/dev/test-login?email=` | query `email` | `{ accessToken, refreshToken }` | - |
+| 운영 토큰 발급 | POST | `/api/v1/auth/test-login` | 헤더 `X-Test-Login-Key`, body `{ email }` | `{ accessToken }` | - |
+| 개발 토큰 발급 | POST | `/api/v1/dev/test-login?email=` | query `email` | `{ accessToken, refreshToken }` | - |
 
 - 전체 목록은 페이지네이션 없이 전체를 반환하고 `Cache-Control: public, max-age=86400`과 ETag를 응답한다.
 - 스펙에는 수정·삭제의 `Authorization`이 선택으로 적혀 있으나 실제로는 토큰 없이 401을 반환한다(서버 호출로 확인).
-- `/api/v1/dev/test-login`은 dev/local 환경 전용이다.
+- `/api/v1/dev/test-login`은 dev/local 환경 전용이다. `/api/v1/auth/test-login`은 운영 전용이며 개발 서버에는 없다.
 - 대시보드가 쓰지 않는 도시 엔드포인트: `GET /api/v1/cities?keyword=`(최대 20개 검색), `GET /api/v1/cities/findCity`, `GET /api/v1/cities/favorites`.
 
 ## `id` 필드 규칙

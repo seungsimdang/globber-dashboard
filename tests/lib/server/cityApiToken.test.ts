@@ -25,7 +25,7 @@ describe("withCityApiToken", () => {
     vi.stubGlobal("fetch", login);
     const { withCityApiToken } = await load();
     const call = vi.fn(async () => json(200, {}));
-    await Promise.all([withCityApiToken(call), withCityApiToken(call)]);
+    await Promise.all([withCityApiToken("dev", call), withCityApiToken("dev", call)]);
     expect(login).toHaveBeenCalledTimes(1);
     expect(call).toHaveBeenCalledTimes(2);
     expect(call).toHaveBeenCalledWith("Bearer tok-1");
@@ -35,7 +35,7 @@ describe("withCityApiToken", () => {
     const login = vi.fn(async () => loginOk());
     vi.stubGlobal("fetch", login);
     const { withCityApiToken } = await load();
-    await withCityApiToken(async () => json(200, {}));
+    await withCityApiToken("dev", async () => json(200, {}));
     const [url, init] = login.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(`${BASE}/api/v1/dev/test-login?email=test%40example.com`);
     expect(init.method).toBe("POST");
@@ -45,7 +45,7 @@ describe("withCityApiToken", () => {
     vi.stubGlobal("fetch", vi.fn(async () => loginOk("Bearer abc")));
     const { withCityApiToken } = await load();
     const call = vi.fn(async () => json(200, {}));
-    await withCityApiToken(call);
+    await withCityApiToken("dev", call);
     expect(call).toHaveBeenCalledWith("Bearer abc");
   });
 
@@ -54,7 +54,7 @@ describe("withCityApiToken", () => {
     vi.stubGlobal("fetch", vi.fn(async () => loginOk(tokens.shift())));
     const { withCityApiToken } = await load();
     const call = vi.fn(async (auth: string) => (auth === "Bearer old" ? json(401, {}) : json(200, {})));
-    const res = await withCityApiToken(call);
+    const res = await withCityApiToken("dev", call);
     expect(res.status).toBe(200);
     expect(call.mock.calls.map((c) => c[0])).toEqual(["Bearer old", "Bearer new"]);
   });
@@ -64,7 +64,7 @@ describe("withCityApiToken", () => {
     vi.stubGlobal("fetch", login);
     const { withCityApiToken, UpstreamAuthError } = await load();
     const call = vi.fn(async () => json(401, {}));
-    await expect(withCityApiToken(call)).rejects.toBeInstanceOf(UpstreamAuthError);
+    await expect(withCityApiToken("dev", call)).rejects.toBeInstanceOf(UpstreamAuthError);
     expect(call).toHaveBeenCalledTimes(2);
     expect(login).toHaveBeenCalledTimes(2);
   });
@@ -72,7 +72,7 @@ describe("withCityApiToken", () => {
   it("발급 응답에 토큰이 없으면 인증 실패 오류를 던진다", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json(200, { data: {} })));
     const { withCityApiToken, UpstreamAuthError } = await load();
-    await expect(withCityApiToken(async () => json(200, {}))).rejects.toBeInstanceOf(UpstreamAuthError);
+    await expect(withCityApiToken("dev", async () => json(200, {}))).rejects.toBeInstanceOf(UpstreamAuthError);
   });
 
   it("테스트 이메일이 없으면 상류를 호출하지 않고 설정 오류를 던진다", async () => {
@@ -80,9 +80,54 @@ describe("withCityApiToken", () => {
     const f = vi.fn();
     vi.stubGlobal("fetch", f);
     const { withCityApiToken, UpstreamConfigError } = await load();
-    await expect(withCityApiToken(async () => json(200, {}))).rejects.toBeInstanceOf(UpstreamConfigError);
+    await expect(withCityApiToken("dev", async () => json(200, {}))).rejects.toBeInstanceOf(UpstreamConfigError);
     expect(f).not.toHaveBeenCalled();
   });
+});
+
+describe("withCityApiToken 운영 서버", () => {
+  const PROD_BASE = "http://prod.test";
+
+  beforeEach(() => {
+    vi.stubEnv("CITY_API_PROD_BASE_URL", PROD_BASE);
+    vi.stubEnv("CITY_API_PROD_LOGIN_EMAIL", "prod@example.com");
+    vi.stubEnv("CITY_API_PROD_LOGIN_KEY", "prod-key");
+  });
+
+  it("발급 요청은 키 헤더와 이메일 본문을 운영 로그인 API로 보낸다", async () => {
+    const login = vi.fn(async () => loginOk());
+    vi.stubGlobal("fetch", login);
+    const { withCityApiToken } = await load();
+    await withCityApiToken("prod", async () => json(200, {}));
+    const [url, init] = login.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`${PROD_BASE}/api/v1/auth/test-login`);
+    expect(init.method).toBe("POST");
+    expect(init.headers).toMatchObject({ "X-Test-Login-Key": "prod-key", "Content-Type": "application/json" });
+    expect(init.body).toBe(JSON.stringify({ email: "prod@example.com" }));
+  });
+
+  it("운영과 개발 토큰을 섞어 쓰지 않는다", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => loginOk(url.startsWith(PROD_BASE) ? "prod-tok" : "dev-tok")));
+    const { withCityApiToken } = await load();
+    const prodCall = vi.fn(async () => json(200, {}));
+    const devCall = vi.fn(async () => json(200, {}));
+    await withCityApiToken("prod", prodCall);
+    await withCityApiToken("dev", devCall);
+    expect(prodCall).toHaveBeenCalledWith("Bearer prod-tok");
+    expect(devCall).toHaveBeenCalledWith("Bearer dev-tok");
+  });
+
+  it.each(["CITY_API_PROD_LOGIN_EMAIL", "CITY_API_PROD_LOGIN_KEY"])(
+    "%s가 없으면 상류를 호출하지 않고 설정 오류를 던진다",
+    async (name) => {
+      vi.stubEnv(name, "");
+      const f = vi.fn();
+      vi.stubGlobal("fetch", f);
+      const { withCityApiToken, UpstreamConfigError } = await load();
+      await expect(withCityApiToken("prod", async () => json(200, {}))).rejects.toBeInstanceOf(UpstreamConfigError);
+      expect(f).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("getCityApiBaseUrl", () => {

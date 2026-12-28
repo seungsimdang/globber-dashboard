@@ -3,7 +3,7 @@ import { failResponse, parseCityRequest, proxyCityApi } from "@/lib/server/cityU
 import { withSession } from "@/lib/server/withSession";
 
 export const GET = withSession(async (request: Request) => {
-  const resolved = resolveCityServer(request, { write: false });
+  const resolved = resolveCityServer(request);
   if ("response" in resolved) return resolved.response;
 
   return proxyCityApi("/api/v1/cities/all", {
@@ -15,8 +15,7 @@ export const GET = withSession(async (request: Request) => {
 });
 
 export const POST = withSession(async (request: Request) => {
-  // 운영 쓰기 거부는 본문과 환경 변수를 읽기 전에 처리함
-  const resolved = resolveCityServer(request, { write: true });
+  const resolved = resolveCityServer(request);
   if ("response" in resolved) return resolved.response;
 
   // JSON이 아닌 요청은 본문을 읽기 전에 거절함

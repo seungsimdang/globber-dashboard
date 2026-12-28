@@ -1,5 +1,5 @@
-// 서버 전용: 개발 서버 쓰기용 토큰을 프로세스 메모리에만 보관함(운영 서버에는 토큰을 쓰지 않음)
-// 토큰·이메일·상류 주소는 로그와 응답에 노출하지 않음
+// 서버 전용: 운영·개발 서버 쓰기용 토큰을 서버별로 나눠 프로세스 메모리에만 보관함
+// 토큰·이메일·로그인 키·상류 주소는 로그와 응답에 노출하지 않음
 import type { CityServer } from "@/types/city";
 
 export class UpstreamConfigError extends Error {}
@@ -30,24 +30,48 @@ export const getCityApiBaseUrl = (server: CityServer) => {
   return value.replace(/\/+$/, "");
 };
 
-const getTestEmail = () => {
-  const email = process.env.CITY_API_TEST_EMAIL;
-  if (!email) {
+const getLoginEnv = (server: CityServer, name: string) => {
+  const value = process.env[name];
+  if (!value) {
     throw new UpstreamConfigError(
-      "서버 설정 오류: 테스트 계정이 설정되지 않았습니다.",
+      `서버 설정 오류: ${SERVER_ENV[server].label} 서버 로그인 계정이 설정되지 않았습니다.`,
     );
   }
-  return email;
+  return value;
 };
 
-let accessToken: string | null = null;
-let inflight: Promise<string> | null = null;
+// 운영은 키 헤더와 JSON 본문, 개발은 이메일 쿼리만 받는 서로 다른 로그인 API를 씀
+const buildLoginRequest = (server: CityServer): { url: string; init: RequestInit } => {
+  const base = getCityApiBaseUrl(server);
+  if (server === "prod") {
+    return {
+      url: `${base}/api/v1/auth/test-login`,
+      init: {
+        headers: {
+          "Content-Type": "application/json",
+          "X-Test-Login-Key": getLoginEnv(server, "CITY_API_PROD_LOGIN_KEY"),
+        },
+        body: JSON.stringify({ email: getLoginEnv(server, "CITY_API_PROD_LOGIN_EMAIL") }),
+      },
+    };
+  }
+  const email = encodeURIComponent(getLoginEnv(server, "CITY_API_TEST_EMAIL"));
+  return { url: `${base}/api/v1/dev/test-login?email=${email}`, init: {} };
+};
 
-const requestToken = async () => {
-  const url = `${getCityApiBaseUrl("dev")}/api/v1/dev/test-login?email=${encodeURIComponent(getTestEmail())}`;
+type TokenState = { accessToken: string | null; inflight: Promise<string> | null };
+
+const tokens: Record<CityServer, TokenState> = {
+  prod: { accessToken: null, inflight: null },
+  dev: { accessToken: null, inflight: null },
+};
+
+const requestToken = async (server: CityServer) => {
+  const { url, init } = buildLoginRequest(server);
   let token: unknown;
   try {
     const response = await fetch(url, {
+      ...init,
       method: "POST",
       cache: "no-store",
       // 리다이렉트는 따라가지 않고 발급 실패로 처리함
@@ -61,18 +85,19 @@ const requestToken = async () => {
     throw new UpstreamAuthError();
   }
   if (typeof token !== "string" || !token) throw new UpstreamAuthError();
-  accessToken = token;
+  tokens[server].accessToken = token;
   return token;
 };
 
-// 동시에 필요해도 발급 요청은 한 건만 나감
-const issue = () => {
-  if (!inflight) {
-    inflight = requestToken().finally(() => {
-      inflight = null;
+// 동시에 필요해도 서버별 발급 요청은 한 건만 나감
+const issue = (server: CityServer) => {
+  const state = tokens[server];
+  if (!state.inflight) {
+    state.inflight = requestToken(server).finally(() => {
+      state.inflight = null;
     });
   }
-  return inflight;
+  return state.inflight;
 };
 
 const toAuthorization = (token: string) =>
@@ -80,15 +105,17 @@ const toAuthorization = (token: string) =>
 
 // 토큰이 필요한 상류 호출을 감싸고 401이면 재발급 후 정확히 1회만 재시도함
 export async function withCityApiToken(
+  server: CityServer,
   call: (authorization: string) => Promise<Response>,
 ): Promise<Response> {
-  const used = accessToken ?? (await issue());
+  const state = tokens[server];
+  const used = state.accessToken ?? (await issue(server));
   const response = await call(toAuthorization(used));
   if (response.status !== 401) return response;
 
   // 다른 요청이 이미 새 토큰을 받았다면 비우지 않고 그 토큰으로 재시도만 함
-  if (accessToken === used) accessToken = null;
-  const fresh = accessToken ?? (await issue());
+  if (state.accessToken === used) state.accessToken = null;
+  const fresh = state.accessToken ?? (await issue(server));
   const retry = await call(toAuthorization(fresh));
   if (retry.status === 401) throw new UpstreamAuthError();
   return retry;

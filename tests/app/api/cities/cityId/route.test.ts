@@ -60,21 +60,25 @@ describe("/api/cities/[cityId] 핸들러", () => {
     expect((await PUT(req("PUT", "application/json", bad), ctx("1"))).status).toBe(400);
   });
 
-  it("운영 PUT·DELETE는 id/body/environment/upstream 처리 전에 403으로 거부한다", async () => {
-    vi.stubEnv("CITY_API_PROD_BASE_URL", "");
-    vi.stubEnv("CITY_API_TEST_EMAIL", "");
-    const fetchMock = vi.fn();
+  it("운영 PUT·DELETE는 운영 상류의 해당 id 경로로 전달한다", async () => {
+    vi.stubEnv("CITY_API_PROD_BASE_URL", "http://prod.test");
+    vi.stubEnv("CITY_API_PROD_LOGIN_EMAIL", "prod@example.com");
+    vi.stubEnv("CITY_API_PROD_LOGIN_KEY", "prod-key");
+    const fetchMock = vi.fn(async (url: string) =>
+      url.endsWith("/auth/test-login")
+        ? Response.json({ data: { accessToken: "t" } })
+        : Response.json({ status: "success", data: { cityId: 12 } }),
+    );
     vi.stubGlobal("fetch", fetchMock);
     const { PUT, DELETE } = await import("@/app/api/cities/[cityId]/route");
 
-    const put = await PUT(req("PUT", "application/json", "{broken", "prod"), ctx("not-an-id"));
-    const del = await DELETE(req("DELETE", undefined, undefined, "prod"), ctx("not-an-id"));
-
-    expect(put.status).toBe(403);
-    expect(del.status).toBe(403);
-    expect(await put.json()).toMatchObject({ status: "fail", data: "운영 서버는 쓰기 인증 준비 전이라 조회만 할 수 있습니다." });
-    expect(await del.json()).toMatchObject({ status: "fail", data: "운영 서버는 쓰기 인증 준비 전이라 조회만 할 수 있습니다." });
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect((await PUT(req("PUT", "application/json", JSON.stringify(valid), "prod"), ctx("12"))).status).toBe(200);
+    expect((await DELETE(req("DELETE", undefined, undefined, "prod"), ctx("12"))).status).toBe(200);
+    const calls = fetchMock.mock.calls.map((c) => c as unknown as [string, RequestInit]);
+    expect(calls.slice(1).map(([url, init]) => [init.method, url])).toEqual([
+      ["PUT", "http://prod.test/api/v1/cities/12"],
+      ["DELETE", "http://prod.test/api/v1/cities/12"],
+    ]);
   });
 
   it("유효한 DELETE는 검증된 id 경로로 상류에 전달한다", async () => {

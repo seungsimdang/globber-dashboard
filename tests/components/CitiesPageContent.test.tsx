@@ -18,18 +18,23 @@ beforeEach(() => {
 });
 
 describe("도시 페이지 서버 전환", () => {
-  it("기본은 운영 조회 전용이고 개발 탭을 고르면 개발 쓰기가 열린다", () => {
+  it("기본은 운영이고 개발 탭을 고르면 개발로 바뀌며 두 탭 모두 도시를 추가할 수 있다", () => {
     renderWithProviders(<CitiesPageContent />);
 
     expect(useCities).toHaveBeenLastCalledWith("prod", "");
-    expect(screen.getByRole("button", { name: /도시 추가/ })).toBeDisabled();
-    expect(screen.getByText("운영 서버는 쓰기 인증 준비 전이라 조회만 할 수 있습니다.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /도시 추가/ })).toBeEnabled();
 
     fireEvent.mouseDown(screen.getByRole("tab", { name: "개발" }), { button: 0 });
 
     expect(useCities).toHaveBeenLastCalledWith("dev", "");
     expect(screen.getByRole("button", { name: /도시 추가/ })).toBeEnabled();
-    expect(screen.queryByText("운영 서버는 쓰기 인증 준비 전이라 조회만 할 수 있습니다.")).not.toBeInTheDocument();
+  });
+
+  it("운영 탭의 추가 모달은 제목에 운영 서버를 표시한다", () => {
+    renderWithProviders(<CitiesPageContent />);
+    fireEvent.click(screen.getByRole("button", { name: /도시 추가/ }));
+
+    expect(screen.getByRole("dialog", { name: /\[운영\]/ })).toBeInTheDocument();
   });
 
   it("Radix 모달이 열려 있는 동안 포인터·키보드 상호작용을 모달 안에 가둔다", () => {
