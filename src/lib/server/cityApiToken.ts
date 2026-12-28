@@ -44,7 +44,7 @@ let accessToken: string | null = null;
 let inflight: Promise<string> | null = null;
 
 const requestToken = async () => {
-  const url = `${getCityApiBaseUrl("dev")}/dev/test-login?email=${encodeURIComponent(getTestEmail())}`;
+  const url = `${getCityApiBaseUrl("dev")}/api/v1/dev/test-login?email=${encodeURIComponent(getTestEmail())}`;
   let token: unknown;
   try {
     const response = await fetch(url, {

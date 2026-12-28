@@ -37,7 +37,7 @@ describe("withCityApiToken", () => {
     const { withCityApiToken } = await load();
     await withCityApiToken(async () => json(200, {}));
     const [url, init] = login.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe(`${BASE}/dev/test-login?email=test%40example.com`);
+    expect(url).toBe(`${BASE}/api/v1/dev/test-login?email=test%40example.com`);
     expect(init.method).toBe("POST");
   });
 
