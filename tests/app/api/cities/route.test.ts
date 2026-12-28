@@ -54,7 +54,7 @@ describe("/api/cities 핸들러", () => {
   });
 
   it("Origin 불일치가 있어도 정상 GET은 서버 인증 후 403으로 차단되지 않는다", async () => {
-    vi.stubEnv("CITY_API_PROD_BASE_URL", "http://upstream.test/api");
+    vi.stubEnv("CITY_API_PROD_BASE_URL", "http://upstream.test");
     const fetchMock = vi.fn(async () => json(200, { status: "success", data: [] }));
     vi.stubGlobal("fetch", fetchMock);
     const { GET } = await import("@/app/api/cities/route");
@@ -63,7 +63,7 @@ describe("/api/cities 핸들러", () => {
     });
 
     expect((await GET(requestWithDifferentOrigin)).status).toBe(200);
-    expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe("http://upstream.test/api/api/v1/cities/all");
+    expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe("http://upstream.test/api/v1/cities/all");
   });
 
   it("운영 POST는 본문·환경 설정·상류를 확인하기 전에 403으로 거부한다", async () => {

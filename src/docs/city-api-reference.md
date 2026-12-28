@@ -12,10 +12,11 @@ Next 서버 경유(`/api/cities*` Route Handler)로 호출한다. 브라우저�
 | 환경 변수 | 용도 |
 | --- | --- |
 | `CITY_API_PROD_BASE_URL` | 운영 기준 주소. 조회 전용, 토큰 없음 |
-| `CITY_API_DEV_BASE_URL` | 개발 기준 주소. 조회·쓰기·`/dev/test-login` |
+| `CITY_API_DEV_BASE_URL` | 개발 기준 주소. 조회·쓰기·`/api/v1/dev/test-login` |
 | `CITY_API_TEST_EMAIL` | 개발 서버 토큰 발급용 테스트 계정 이메일 |
 
 - 주소가 비었거나 http(s) 형식이 아니면 해당 서버 요청만 500 `서버 설정 오류: 운영|개발 서버 주소가 설정되지 않았습니다.`
+- 기준 주소는 도메인까지만 적고 `/api`를 붙이지 않는다. 경로는 코드가 `/api/v1/...`로 붙인다.
 - `CITY_API_BASE_URL`은 제거됐고 폴백이 없다.
 
 | 내부 엔드포인트 | `server=prod` | `server=dev` |
@@ -67,11 +68,11 @@ type CityRequest = {
 | 도시 추가 | POST | `/api/v1/cities` | `CityRequest` | `CityResponse` | 필수 |
 | 도시 수정 | PUT | `/api/v1/cities/{cityId}` | `CityRequest` | `CityResponse` | 필수 |
 | 도시 삭제 | DELETE | `/api/v1/cities/{cityId}` | - | 삭제된 `CityResponse` | 필수 |
-| 토큰 발급 | POST | `/dev/test-login?email=` | query `email` | `{ accessToken, refreshToken }` | - |
+| 토큰 발급 | POST | `/api/v1/dev/test-login?email=` | query `email` | `{ accessToken, refreshToken }` | - |
 
 - 전체 목록은 페이지네이션 없이 전체를 반환하고 `Cache-Control: public, max-age=86400`과 ETag를 응답한다.
 - 스펙에는 수정·삭제의 `Authorization`이 선택으로 적혀 있으나 실제로는 토큰 없이 401을 반환한다(서버 호출로 확인).
-- `/dev/test-login`은 dev/local 환경 전용이다.
+- `/api/v1/dev/test-login`은 dev/local 환경 전용이다.
 - 대시보드가 쓰지 않는 도시 엔드포인트: `GET /api/v1/cities?keyword=`(최대 20개 검색), `GET /api/v1/cities/findCity`, `GET /api/v1/cities/favorites`.
 
 ## `id` 필드 규칙
