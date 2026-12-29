@@ -58,6 +58,15 @@ test('메모리 저장 훅이 동사 없는 기억 언급과 부정 표현을 �
   assert.equal(check([user("이건 메모리에 저장해 주세요.")]).status, 0);
 });
 
+test('메모리 저장 훅이 저장 승인 표현을 요청으로 보고 승인 질문과 거절은 요청으로 보지 않는다', () => {
+	for (const prompt of ['메모리 저장 승인', '메모리 저장 승인해', '메모리 저장 승인함.', '메모리 업데이트 승인합니다', '메모리 저장 승인하고 이어서 작업해']) {
+		assert.equal(check([user(prompt)]).status, 0, prompt);
+	}
+	for (const prompt of ['메모리 저장 승인?', '메모리 저장 승인 안 함', '메모리 저장 승인하지 마', '메모리 저장 승인 전']) {
+		assert.equal(check([user(prompt)]).status, 2, prompt);
+	}
+});
+
 test('메모리 저장 훅이 작업 중 들어온 메시지와 질문 창 답변을 최신 사용자 메시지로 읽고 알림은 건너뛴다', () => {
 	assert.equal(
 		check([user('이어서'), { type: 'attachment', attachment: { type: 'queued_command', prompt: '메모리 업데이트해' } }]).status,
