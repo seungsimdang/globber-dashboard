@@ -13,13 +13,13 @@
 input=$(cat)
 cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null)
 
-# heredoc 본문을 셸 구문과 분리하는 함수 (shell: 본문을 뺀 실행 구문, msg: git commit 줄에서 열린 heredoc 본문)
+# heredoc 본문을 셸 구문과 분리하는 함수 (shell: 본문을 뺀 실행 구문, msg N: N번째 git commit 줄에서 열린 heredoc 본문)
 # 같은 명령의 다른 heredoc(cat >> file <<'EOF' 등) 본문이 커밋 메시지나 커밋 감지에 섞이지 않게 하려는 목적
 split_cmd() {
-  printf '%s\n' "$cmd" | awk -v want="$1" '
+  printf '%s\n' "$cmd" | awk -v want="$1" -v nth="${2:-0}" '
     in_doc {
       if ($0 ~ "^[ \t]*" delim "[ \t]*$") { in_doc = 0; if (want == "shell") print; next }
-      if (want == "msg" && is_commit) print
+      if (want == "msg" && is_commit && commits == nth) print
       next
     }
     {
@@ -27,7 +27,7 @@ split_cmd() {
       if (match($0, /<<-?[ \t]*["\047]?[A-Za-z_][A-Za-z0-9_]*["\047]?/)) {
         d = substr($0, RSTART, RLENGTH)
         sub(/^<<-?[ \t]*["\047]?/, "", d); sub(/["\047]$/, "", d)
-        delim = d; in_doc = 1; is_commit = ($0 ~ /git[ \t]+commit/)
+        delim = d; in_doc = 1; is_commit = ($0 ~ /git[ \t]+commit/); commits += is_commit
       }
     }'
 }
@@ -36,19 +36,9 @@ shell=$(split_cmd shell)
 # 문자열·heredoc 본문 속 "git commit"은 빼고 실행 구문에 git commit이 있을 때만 검사
 printf '%s\n' "$shell" | grep -qE '(^|[;&|(][ 	]*)git[ 	]+commit\b' || exit 0
 
-# 표준 패턴(-m "$(cat <<'EOF' ... EOF)")의 heredoc을 우선 사용
-msg=$(split_cmd msg)
-if [ -z "$msg" ]; then
-  # git은 -m마다 문단을 나누므로 git commit 뒤 모든 -m 값을 빈 줄로 이어 실제 메시지와 같게 재구성
-  # 따옴표 안 줄바꿈을 포함한 값까지 잡으려고 명령 전체를 한 번에 파싱
-  msg=$(printf '%s' "$shell" | perl -0ne '
-    s/^.*?\bgit\s+commit\b//s or exit;
-    my @m; push @m, $1 while /-m\s+"((?:[^"\\]|\\.)*)"/sg;
-    print join("\n\n", @m);
-  ')
-fi
-[ -n "$msg" ] || exit 0
-
+# 메시지 하나를 검사해 위반이면 차단하고 끝냄
+check_msg() {
+msg=$1
 fail_reason=""
 
 # 1) em-dash 금지
@@ -104,5 +94,23 @@ if [ -n "$fail_reason" ]; then
   echo "→ $fail_reason" >&2
   exit 2
 fi
+}
+
+# 표준 패턴(-m "$(cat <<'EOF' ... EOF)")의 heredoc을 우선 사용, 한 명령에 커밋이 여럿이면 메시지마다 따로 검사
+n=1
+while msg=$(split_cmd msg "$n") && [ -n "$msg" ]; do
+  check_msg "$msg"
+  n=$((n + 1))
+done
+[ "$n" -eq 1 ] || exit 0
+
+# git은 -m마다 문단을 나누므로 git commit 뒤 모든 -m 값을 빈 줄로 이어 실제 메시지와 같게 재구성
+# 따옴표 안 줄바꿈을 포함한 값까지 잡으려고 명령 전체를 한 번에 파싱
+msg=$(printf '%s' "$shell" | perl -0ne '
+  s/^.*?\bgit\s+commit\b//s or exit;
+  my @m; push @m, $1 while /-m\s+"((?:[^"\\]|\\.)*)"/sg;
+  print join("\n\n", @m);
+')
+[ -z "$msg" ] || check_msg "$msg"
 
 exit 0
