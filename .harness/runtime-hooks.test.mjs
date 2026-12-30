@@ -3640,6 +3640,190 @@ for (const tool of ['.claude', '.codex']) {
 	});
 }
 
+for (const tool of ['.claude', '.codex']) {
+	test(`${tool} best practice 질문은 원문을 열고 링크를 적기 전에 턴 종료를 막는다`, () => {
+		withTmp('best-practice-stop-', tmp => {
+			const transcript = join(tmp, 'turn.jsonl');
+			const judge = join(tmp, 'judge.sh');
+			const called = join(tmp, 'called');
+
+			const setJudge = output => {
+				rmSync(called, { force: true });
+				writeFileSync(judge, `#!/bin/sh\ncat >"${called}"\necho '${output}'\n`);
+				chmodSync(judge, 0o755);
+			};
+
+			const stop = (entries, last, extra = {}) => {
+				writeFileSync(transcript, entries.map(entry => JSON.stringify(entry)).join('\n'));
+
+				const result = spawnSync(
+					'sh',
+					[resolve(H, tool, 'hooks/require-source-before-best-practice-edit.sh')],
+					{
+						input: JSON.stringify({
+							hook_event_name: 'Stop',
+							transcript_path: transcript,
+							last_assistant_message: last,
+							...extra
+						}),
+						encoding: 'utf8',
+						cwd: H,
+						env: { ...env, TMPDIR: tmp, STOP_JUDGE_BIN: judge }
+					}
+				);
+
+				assert.equal(result.status, 0, result.stderr);
+				assert.equal(result.stderr, '');
+
+				return result.stdout;
+			};
+
+			const user = content => ({ type: 'user', message: { content } });
+			const reply = text => ({ type: 'assistant', message: { content: [{ type: 'text', text }] } });
+
+			const queued = prompt => ({
+				type: 'attachment',
+				attachment: { type: 'queued_command', prompt }
+			});
+
+			const use = (name, input, content = '본문', is_error = false) => [
+				{ type: 'assistant', message: { content: [{ type: 'tool_use', id: name, name, input }] } },
+				user([{ type: 'tool_result', tool_use_id: name, content, is_error }])
+			];
+
+			const ask = user('이게 best practice에 부합함?');
+			const url = 'https://docs.example.com/guide';
+			const linked = `아니요. 기준은 ${url} 에 있습니다.`;
+			const fetched = use('WebFetch', { url });
+
+			setJudge('{"ask": true}');
+			// 자료 없음, 검색만, 실패한 조회, 질문 전 조회, 로컬 주소는 원문 확인이 아님
+			assert.match(stop([ask], '아니요. 제 판단입니다.'), /원문을 연 기록이 없습니다/);
+			assert.match(stop([ask], linked), /"block"/);
+			assert.match(stop([ask, ...use('WebSearch', { query: 'x' }, url)], linked), /"block"/);
+			assert.match(stop([ask, ...use('WebFetch', { url }, '403', true)], linked), /"block"/);
+			assert.match(stop([...fetched, ask], linked), /"block"/);
+			assert.match(
+				stop([ask, ...use('Bash', { command: 'curl http://localhost:3000' })], linked),
+				/"block"/
+			);
+			assert.match(stop([ask], '확인할 수 없습니다.'), /"block"/);
+
+			// 원문을 열었으면 답변 링크가 그 원문과 같은 호스트여야 함
+			assert.match(stop([ask, ...fetched], '아니요.'), /링크가 없습니다/);
+			assert.match(stop([ask, ...fetched], '아니요. https://other.example.org/a'), /"block"/);
+			rmSync(called, { force: true });
+			for (const [name, input, content] of [
+				['WebFetch', { url }],
+				['Agent', { subagent_type: 'web-fetch', prompt: `Read ${url}` }],
+				['Bash', { command: `curl -sL ${url}` }],
+				['mcp__playwright__browser_navigate', { url }],
+				['mcp__context7__query-docs', { libraryId: '/a/b', query: 'q' }, `Source: ${url}`]
+			]) {
+				assert.equal(stop([ask, ...use(name, input, content)], linked), '', name);
+			}
+
+			assert.equal(stop([ask, ...fetched], '확인할 수 없습니다. 기준을 찾지 못했습니다.'), '');
+			assert.equal(existsSync(called), false);
+
+			// 작업 중 메시지는 문자열과 이미지가 붙은 블록 목록 두 형태로 남음
+			for (const prompt of [
+				'이게 best practice임?',
+				[{ type: 'text', text: '[Image #1] 이게 best practice임?' }, { type: 'image', source: {} }]
+			]) {
+				assert.match(stop([user('이거 고쳐'), ...fetched, queued(prompt)], linked), /"block"/);
+				assert.equal(stop([user('이거 고쳐'), queued(prompt), ...fetched], linked), '');
+			}
+
+			assert.match(
+				stop(
+					[user('진행해'), { ...user([]), toolUseResult: { answers: { q: 'best practice가 뭔데?' } } }],
+					'이렇게 합니다.'
+				),
+				/"block"/
+			);
+
+			// 뒤에 온 다른 질문이 앞 질문의 판정을 가리지 않음
+			assert.match(
+				stop([ask, queued('best practice는 찾아보고 답한거임?')], '아니요.'),
+				/"block"/
+			);
+			assert.match(readFileSync(called, 'utf8'), /부합함\?\n---\n/);
+
+			// 재시도와 이미 막은 질문은 다시 막지 않음
+			assert.equal(stop([ask], '아니요.', { stop_hook_active: true }), '');
+
+			const reason = JSON.parse(stop([ask], '아니요.')).reason;
+			const notice = {
+				...user('<task-notification>done</task-notification>'),
+				origin: { kind: 'task-notification' }
+			};
+
+			assert.match(stop([ask, notice], '완료했습니다.'), /"block"/);
+			assert.equal(
+				stop(
+					[ask, { ...user(`Stop hook feedback:\n${reason}`), isMeta: true }, notice],
+					'완료했습니다.'
+				),
+				''
+			);
+			assert.equal(stop([ask, ...fetched, reply(linked), notice], '완료했습니다.'), '');
+
+			// 의문형이 없거나 붙여넣은 글이면 판정기를 부르지 않음
+			rmSync(called, { force: true });
+			for (const text of [
+				'그럼 best practice대로 해',
+				'<pasted_content id="a1">\n이게 best practice임?\n</pasted_content id="a1">\n이거 요약해',
+				'이 버튼 왜 있음?'
+			]) {
+				assert.equal(stop([user(text)], '했습니다.'), '', text);
+			}
+
+			assert.equal(existsSync(called), false);
+
+			// 의문형이 섞인 지시와 훅 이야기는 판정기가 질문이 아니라고 하면 통과
+			setJudge('{"ask": false}');
+			assert.equal(stop([user('best practice를 물으면 막는 훅은 어떻게 동작해?')], '설명입니다.'), '');
+			assert.equal(existsSync(called), true);
+			setJudge('응답 실패');
+			assert.equal(stop([ask], '아니요.'), '');
+
+			// Codex JSONL
+			setJudge('{"ask": true}');
+
+			const codex = payload => ({ type: 'response_item', payload });
+
+			const codexAsk = codex({
+				type: 'message',
+				role: 'user',
+				content: [{ type: 'input_text', text: '이게 best practice임?' }]
+			});
+
+			const search = codex({ type: 'web_search_call', action: { type: 'search', query: 'x' } });
+			const open = codex({ type: 'web_search_call', action: { type: 'open_page', url } });
+
+			assert.match(stop([codexAsk, search], linked), /"block"/);
+			assert.equal(stop([codexAsk, search, open], linked), '');
+			assert.equal(
+				stop(
+					[
+						codexAsk,
+						codex({
+							type: 'custom_tool_call',
+							name: 'exec',
+							call_id: 'c1',
+							input: `await tools.exec_command({cmd:"curl -sL ${url}"})`
+						}),
+						codex({ type: 'custom_tool_call_output', call_id: 'c1', output: '본문' })
+					],
+					linked
+				),
+				''
+			);
+		});
+	});
+}
+
 for (const tool of ['.claude', '.codex'])
 	test(`${tool} 질문 응답 훅이 같은 질문 묶음은 Stop에서 한 번만 막고 작업 중 질문이 추가되면 다시 판정`, () => {
 		withTmp('portfolio-answer-each-', tmp => {
